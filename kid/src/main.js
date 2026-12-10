@@ -15,6 +15,8 @@ let V = null, page = 'home', Q = null, say = '', act = '', pose = '', poseTimer 
 let learned = null, sheet = null, place = null, card = null, meetBack = false, meetHi = false, grad = 0, toast = '', toastTimer = 0, clockSkew = 0
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* 隐私模式下不保存 */ } } }
 let touchedItem = ''
+let brk = 0             // 做完一张普通题卡后的小休息开始时间（20 秒，可以跳过）
+const BRK_MS = 20000
 let sp = null          // 故事书里正在看的那一页
 const POSES = ['eat', 'bath', 'catch', 'shake', 'wag', 'sleep']
 const ACT = { blink: 'squish', look: 'look', yawn: 'squish', stretch: 'stretch', hop: 'hop', spin: 'spin', sniff: 'sniff', wave: 'hop', think: 'think', giggle: 'giggle', sleepy: 'squish', walk: 'walk' }
@@ -204,7 +206,7 @@ function faceHtml(kind, slot = 'face') {
 }
 const fact = t => t.replace('{kid}', S().kid || '小朋友').replace('{fixed}', V.facts?.fixed ?? 0).replace('{focus}', V.facts?.focus || '今天的题').replace('{days}', S().days).replace('{circled}', ls.get('kid-circled', 0)).replace('{best}', S().best)
 function chat(kind) {
-  if (away()) { say = '宠物暂时离开了小屋。完成练习攒够金币，就能把它找回来。'; act = ''; return }
+  if (away()) { say = '小狗去旅行了。做完今天的一张题卡，它就回家。'; act = ''; return }
   const n = S().needs, f = V.facts || {}
   let pool
   if (late()) pool = LINES[needsRest(n) ? 'rest_sleep' : 'time_late']
@@ -267,12 +269,14 @@ function explore() {
   say = line.t; if (!late()) { strike(needsRest(S().needs) ? 'low-rest' : line.act); sfx('chirp') }
 }
 const sceneTouch = (action, label) => `<button class="scene-touch" data-a="${action}" aria-label="${label}"></button>`
-const awayNote = () => '<div class="away-scene"><b>宠物出走</b><span>小屋等着它回来</span></div>'
+const awayNote = () => '<div class="away-scene"><b>去旅行了</b><span>做完一张题卡就回家</span></div>'
 function findPetCard() {
   if (!away()) return ''
-  const s = S(), cost = s.away.cost, left = Math.max(0, cost - s.coins)
-  return `<section class="card find-pet"><b>把${name()}找回来</b><p>这次找回需要 ${cost} 金币，现有 ${s.coins} 金币。</p><button class="btn" data-a="findPet" ${left ? 'disabled' : ''}>找回宠物 · ${cost} 金币</button><p class="dim">${left ? `还差 ${left} 金币，可以先完成练习。` : '找回来后，好好照顾它，一起继续成长。'}</p></section>`
+  const left = tripLeft()
+  return `<section class="card find-pet"><b>${name()}去旅行了</b><p>${left == null ? '今天的题已经做完，点一下接它回家。' : `做完今天的任意一张题卡，它就带着明信片回家。最快的那张还差 ${left} 题。`}</p>${left == null ? '<button class="btn" data-a="findPet">接它回家</button>' : '<button class="btn" data-a="go" data-v="quests">去做题</button>'}<p class="dim">不用花金币。</p></section>`
 }
+/** 旅行中：离做完一张题卡最少还差几题；今天没题或都做完了返回 null */
+const tripLeft = () => { const gs = (V.today || []).filter(g => !g.friday && !g.extra && !g.sample && g.items.length); return !gs.length || V.allDone ? null : Math.min(...gs.map(g => g.items.filter(x => !x.done).length)) }
 function room() {
   const s = S(), ev = V.event
   return `<div class="room ${late() ? 'resting' : ''}" ${away() ? '' : 'data-a="tap"'}>
@@ -282,7 +286,7 @@ function room() {
     ${['lantern', 'pillow'].map(k => ownOn(k) ? `<button class="${k} room-item ${propClass(k)}" ${propAttrs(k)} ${away() ? 'disabled' : ''}>${itemArt(k)}</button>` : '').join('')}
     ${late() ? '<span class="sleep-stars" aria-hidden="true">☾ · ✧</span>' : ''}
     ${away() ? awayNote() : petHtml({ interactive: true })}
-    <span class="tag">${away() ? '完成练习，攒金币找回它' : !stage() ? '小窝' : late() ? '梦乡里 · 早上 7 点醒来' : needsRest(s.needs) ? '慢慢恢复精神 · 从一件小事开始' : s.good ? '状态好 · 明早有小礼物' : winter() ? '窗外在下雪' : '窗外是秋天'}</span></div>${ev && !late() && !away() ? `<button class="room-event" data-a="event"><span>${esc(ev.t)}</span><u>${esc(ev.b)}</u></button>` : ''}`
+    <span class="tag">${away() ? '做完一张题卡，它就回家' : !stage() ? '小窝' : late() ? '梦乡里 · 早上 7 点醒来' : needsRest(s.needs) ? '慢慢恢复精神 · 从一件小事开始' : s.good ? '状态好 · 明早有小礼物' : winter() ? '窗外在下雪' : '窗外是秋天'}</span></div>${ev && !late() && !away() ? `<button class="room-event" data-a="event"><span>${esc(ev.t)}</span><u>${esc(ev.b)}</u></button>` : ''}`
 }
 // ---------- 登录和账号管理 ----------
 let loginName = ls.get('kid-user', ''), adminMode = false, ADM = null, ADMP = null, ADMW = [], admMsg = '', admEdit = null
@@ -365,7 +369,7 @@ function vHome() {
   return `<div class="top"><h1>${house(s.name)}</h1><button class="pill scr" data-a="sound" aria-label="声音">${ls.get('kid-sound', true) ? '声音开' : '声音关'}</button><button class="pill scr" data-a="logout" aria-label="换人">换人</button>${coin(s.coins)}<span class="pill"><i class="ico star"></i>${stars()}</span></div>
   <div class="body">
     ${banner}
-    <div class="bubble" role="status" aria-live="polite">${gone ? '宠物暂时离开了小屋。完成练习攒够金币，就能把它找回来。' : esc(say) || (st ? `嗨，${kid()}！今天也一起加油吧。` : '它还在小窝里睡觉。做完第一道题，它就会醒来。')}</div>
+    <div class="bubble" role="status" aria-live="polite">${gone ? '小狗出门旅行了。做完今天的任意一张题卡，它就带着明信片回家，不用花金币。' : esc(say) || (st ? `嗨，${kid()}！今天也一起加油吧。` : '它还在小窝里睡觉。做完第一道题，它就会醒来。')}</div>
     ${room()}
     ${findPetCard()}
     ${sleeping ? `<div class="acts night-acts"><button data-a="quiet" data-v="blanket">盖好被子<small>暖暖的</small></button><button data-a="quiet" data-v="pat">轻轻摸摸<small>安心陪伴</small></button><button data-a="quiet" data-v="hum">哼晚安曲<small>轻轻的</small></button></div><p class="dim">每种陪伴每晚首次心情 ＋3，之后也可以再陪一会儿。你也可以安心去休息。</p>` : ''}
@@ -381,13 +385,19 @@ function vHome() {
 }
 function vQuests() {
   const gs = groups(), open = gs.filter(g => !g.boss && !g.extra && !g.sample).every(g => g.items.every(it => it.done))
-  return `<div class="top"><h1>今天的任务</h1>${coin(S().coins)}</div><div class="body">${gs.map(g => {
+  return `<div class="top"><h1>今天的任务</h1>${coin(S().coins)}</div><div class="body">${vRest()}${gs.map(g => {
     const left = g.items.filter(it => !it.done).length, reviewing = g.items.filter(pendingReview).length, top = Math.max(...g.items.map(it => it.max)), mx = g.extra ? Math.ceil(top / 2) : top, lock = g.boss && !open && left > 0
     const tag = g.bucket === '本周重点' && !g.boss ? '<span class="tagx">本周重点</span>' : g.bucket === '往周未过关' ? '<span class="tagx old">以前的</span>' : g.extra ? '<span class="tagx old">金币减半</span>' : ''
     return `<button class="card quest ${left || reviewing ? '' : 'done'} ${lock ? 'lock' : ''}" ${lock || (!left && !reviewing) ? 'disabled' : ''} data-a="group" data-v="${g.id}"><b>${esc(g.name)}${tag}</b>${coin((g.items.every(it => it.format === 'oral' && it.max === top) ? '每题 ' : '最高 ') + mx)}${g.friday ? monSvg(g.monster ?? 0) : ''}<span class="dim">${lock ? (g.friday ? '做完今天的任务就开放，打败这只怪兽' : '做完上面几组后解锁') : `${esc(g.sub || '')} · ${left ? `还有 ${left} 题${(n => n ? `（跳过了 ${n} 题，待会儿回来做）` : '')(g.items.filter(x => !x.done && skips().includes(x.id)).length)}` : reviewing ? `题已交好，有 ${reviewing} 处可以收尾` : '做完了'}`}</span></button>`
   }).join('')}<p class="dim">题目难一些、步骤多一些，做对会有更多金币。</p></div>`
 }
 
+/** 一张题卡做完，先歇 20 秒：站起来动一动、看看远处，随时可以跳过 */
+const brkLeft = () => brk ? Math.max(0, Math.ceil((BRK_MS - (Date.now() - brk)) / 1000)) : 0
+function vRest() {
+  const left = brkLeft(); if (!left) return ''
+  return `<div class="card rest" role="status">${away() ? '' : faceHtml('happy', 'rest')}<div><b>做完一张题卡，歇一会儿</b><span>站起来伸个懒腰，看看窗外远处，<i data-brk>${left}</i> 秒后再开始下一张。</span></div><button class="btn alt" data-a="brkdone">好了，继续</button></div>`
+}
 // ---------- 做题：题目由积木拼成，每一步只收作答，整道题做完再判 ----------
 function pad(units, go = '交卷', goAct = 'submit', off = false) {
   const u = units ? units.map(x => `<button class="u ${Q?.unit === x ? 'on' : ''}" data-a="unit" data-v="${esc(x)}">${esc(x)}</button>`).join('') + '<span></span>'.repeat(Math.max(0, 4 - units.length)) : ''
@@ -494,9 +504,10 @@ const step = () => Q.flow[Q.i]
 const lastStep = () => Q.i === Q.flow.length - 1
 const sayPet = (t, kind = '') => { Q.say = t; Q.sk = kind }
 const TIPS = { draw: '拖一拖红点，也可以用旁边的按钮一毫米一毫米地调。', choose: '想一想，再选。', bins: '先点一个数，再点它该放的那一栏。', fill: '算好了填进去。', first: '点一下你觉得要先算的那个符号。', clock: '点钟面边上的小圆点，时针就会指过去。', range: '先不急着算。估一估，得数大概在哪一段？', chain: '每一行先点你要先算的符号，再填得数。',
-  spot: '这是小狗做的题，有一步算错了。点出最先出错的那一行。', blanks: '点一个空再填数。每个空都要填。', circle: '你觉得哪些地方最要紧，就点哪里，可以点好几处。', goal: '这道题一步算不出来。要先求出什么？', build: '点下面的数和符号，自己拼出算式。', say: '把答句写完整。' }
+  spot: '这是小狗做的题，有一步算错了。点出最先出错的那一行。', blanks: '点一个空再填数。每个空都要填。', circle: '先点题目问的是什么，再圈决定怎么算的地方，可以点好几处。', goal: '这道题一步算不出来。要先求出什么？', build: '点下面的数和符号，自己拼出算式。', say: '把答句写完整。' }
 const sigOf = flow => JSON.stringify(flow)
 function startQ(g, it) {
+  brk = 0
   stopMotion()
   storeDraft()
   Q = { gid: g.id, id: it.id, flow: it.flow, i: 0, rec: [], edits: {}, t0: Date.now(), say: '', sk: '', menu: null, fire: null, fin: it.done || null, catch: null, cover: false, mood: '', guard: it.guard, caught: it.caught }
@@ -513,6 +524,7 @@ function startQ(g, it) {
     Q.cover = true
     setTimeout(() => { if (Q?.id === it.id) { Q.cover = false; Q.t0 = Date.now(); render() } }, 3000)
   }
+  if (!Q.fin && it.redo) sayPet('昨天这类题错过一次，今天再来！先把题目读完。')
   page = 'q'
   if (Q.cover) strike('think')
 }
@@ -579,8 +591,8 @@ function submitQ(checked = false) {
   if (Q.demo) { Q = null; page = 'skills'; showToast('试过了！真正做题时，点亮着的徽章就能用。'); return }
   return waitQuestion('正在交卷，请稍等…', async q => {
     if (!checked && !q.checkReady) {
-      const { reminder } = await api('/check-reminder', { item: q.id })
-      if (reminder) { q.checkPrompt = reminder; return }
+      const { reminder } = await api('/check-reminder', { item: q.id, ms: Date.now() - q.t0 })
+      if (reminder) { q.checkPrompt = reminder; q.pointed = null; q.ticks = []; return }
       q.checkReady = true
     }
     q.checkPrompt = null
@@ -597,7 +609,7 @@ function submitQ(checked = false) {
     V = res.view; q.t0 = Date.now()
     if (res.caught) { q.catch = res.caught; q.guard = null; q.mood = 'think'; strike('shy-encourage'); return }
     const d = res.fin
-    setResult(q, d); q.menu = null; q.mood = d.ok ? 'hop' : 'think'; strike(d.ok ? 'proud' : 'shy-encourage'); sayPet(''); sfx(d.ok ? 'happy' : d.c ? 'chirp' : 'sad')
+    setResult(q, d); q.menu = null; q.mood = d.ok ? 'hop' : 'think'; strike(d.ok ? 'proud' : 'shy-encourage'); sayPet(d.ok && d.key ? d.key : ''); sfx(d.ok ? 'happy' : d.c ? 'chirp' : 'sad')
     if (d.points?.length) cere = d.points.join('」「')
   })
 }
@@ -672,7 +684,7 @@ function qText(mode) {
       const selectable = circleRole(s) !== 'ignore'
       let c = mode === 'pick' && selectable ? 'seg' : 'seg flat'
       const fb = Q.rec[ci]?.cfb
-      if (mode === 'pick') { if (selectable && Q.sel.has(i)) c += ' on'; if (greyed(i)) c += ' grey' }
+      if (mode === 'pick') { if (selectable && Q.sel.has(i)) c += ' on'; if (greyed(i)) c += ' grey'; if (i === it.qseg && (Q.sel.has(i) || Q.fx.ask)) c += ' ask' }
       else if (mode === 'review' && fb) c = 'seg fixed ' + ((fb.keys || []).includes(i) ? (circ.has(i) ? 'key' : fb.mustIdx?.includes(i) ? 'miss must' : fb.mustIdx ? '' : 'miss') : (fb.noise || []).includes(i) && circ.has(i) ? 'noise' : '')
       else if (circ.has(i) && (!fb || (fb.keys || []).includes(i))) c += ' on'
       if (Q.fx.trail && i === last) c += ' trail'
@@ -761,7 +773,7 @@ function vStep() {
     return `${qText('review')}<div class="review ${fb.kw === 2 ? 'good' : ''}">${away() ? '' : `${faceHtml(fb.kw === 2 ? "proud" : "thinking", "circle-review")}`}<div><b>${away() ? '关键词点评：' : name() + '说：'}</b>${esc(cfbMsg(fb))}</div></div>
       <p class="dim">绿色是圈对的${fb.must?.length ? '，红色虚线是漏掉的最要紧的' : ''}${!fb.mustIdx && fb.missed?.length ? '，橙色虚线是还可以圈的' : ''}${fb.extra.length ? '，灰色划掉的是和算数没关系的' : ''}。</p>${fb.extra.length > 2 ? '<p class="dim">无关内容超过 2 处，本题无过程奖。</p>' : ''}<p class="dim">${fb.penalty ? `漏圈核心关键词，本题奖励扣 ${fb.penalty} 金币（最低为 0）。先看看红色标记。` : ''}</p><button class="btn" data-a="stepgo" data-circle-next ${wait ? 'disabled' : ''}>${wait ? `再看 ${wait} 秒` : '知道了，继续'}</button>`
   }
-  if (b.type === 'circle') return `${qText('pick')}<p class="dim">圈出决定怎么算、求什么的短语。背景读懂就好，再点一次可以取消。漏掉核心词时，先看 5 秒提示，再继续做题。</p><button class="btn" data-a="stepgo" ${Q.sel.size ? '' : 'disabled'}>圈好了，${Q.flow[Q.i + 1]?.type === 'build' ? '去列式' : '下一步'}</button>`
+  if (b.type === 'circle') return `${qText('pick')}<p class="dim">${curItem().qseg != null ? '第一下先点题目问的是什么，' : ''}圈出决定怎么算、求什么的短语。背景读懂就好，再点一次可以取消。漏掉核心词时，先看 5 秒提示，再继续做题。</p><button class="btn" data-a="stepgo" ${Q.sel.size ? '' : 'disabled'}>圈好了，${Q.flow[Q.i + 1]?.type === 'build' ? '去列式' : '下一步'}</button>`
   if (b.type === 'goal') return `${qText()}<div class="opts">${b.opts.map((o, i) => `<button class="${i === Q.fx.strike ? 'struck' : ''}" data-a="pickgo" data-v="${i}" ${i === Q.fx.strike ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>`
   if (b.type === 'build') {
     const gi = fi('goal'), head = b.head ? `<div class="bubble plain good">${esc(b.head + (gi >= 0 && !b.ms && Q.rec[gi]?.i != null ? `：求${it.flow[gi].opts[Q.rec[gi].i]}` : ''))}</div>` : gi >= 0 ? `<div class="bubble plain good">先求：${esc(it.flow[gi].opts[Q.rec[gi]?.i] ?? '')}</div>` : ''
@@ -804,7 +816,7 @@ function vDock() {
     const lv = S().skill[x.k], any = [1, 2, 3].some(L => L <= lv && canUse(x.k, L, b) === '')
     return `<button class="badge ${any ? 'can' : 'used'} ${Q.guard === x.k ? 'guard' : ''} ${Q.fire?.k === x.k ? 'fire' : ''}" data-a="menu" data-v="${x.k}" aria-label="${x.n} ${lv} 级"><img src="/pet/badge-${x.badge}.webp" alt=""><b>${x.n}</b><span class="dots">${[1, 2, 3].map(i => `<i class="${i <= lv ? 'f' : ''}"></i>`).join('')}</span>${Q.guard === x.k ? '<span class="shield">守护中</span>' : ''}</button>`
   }).join('')
-  const said = Q.say || (away() ? '认真读题，一步一步来。完成练习后，可以回小屋找回宠物。' : Q.fin?.review ? (Q.fin.review.status === 'pending' ? '只把这一处补完整，不用重做整道题。' : '下一题，再自己试试看。') : Q.fin ? (Q.fin.ok ? '做对啦！' : Q.fin.c ? '大部分都做对了，就差一点！看看哪里不一样。' : '没关系，看看正确做法。') : '我陪着你。')
+  const said = Q.say || (away() ? '认真读题，一步一步来。做完这张题卡，小狗就旅行回来了。' : Q.fin?.review ? (Q.fin.review.status === 'pending' ? '只把这一处补完整，不用重做整道题。' : '下一题，再自己试试看。') : Q.fin ? (Q.fin.ok ? '做对啦！' : Q.fin.c ? '大部分都做对了，就差一点！看看哪里不一样。' : '没关系，看看正确做法。') : '我陪着你。')
   return `<div class="dock ${away() ? 'pet-away' : ''}">${away() ? '' : `<span class="dog ${activeMotion() && !['idle', 'think', 'proud', 'shy-encourage'].includes(activeMotion().action) ? 'motion-body-dock' : ''}">${faceHtml(f, "dock")}</span>`}<div class="say ${Q.sk}">${esc(said)}</div><div class="badges">${badges}</div></div>${it ? '' : ''}`
 }
 const LV = ['', '提醒', '帮忙', '守护']
@@ -907,7 +919,11 @@ function vQResult(g) {
   const extra = [...(d.help || []).map(h => `<div class="h"><i>★</i><span>本领帮了你 · ${esc(h)}</span></div>`),
     ...(d.caught ? [`<div class="h"><i>◆</i><span>被${esc(d.caught.n)}接住了一次（不算第一次就做对，金币照给）</span></div>`] : []),
     ...(d.refund ? [`<div class="y"><i>↺</i><span>${esc(d.refund)}守着这题，没用上，这周的守护次数退回去了</span></div>`] : [])].join('')
+  const ask = d.ask && !d.ask.done ? `<section class="card review-task explain-ask"><h2>${esc(d.ask.q)}</h2><div class="opts copts">${d.ask.opts.map(o => `<button data-a="explain" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div><p class="dim">选一个，选对 ＋1 金币。也可以直接做下一题。</p></section>` : ''
+  const said = d.ask?.done ? `<div class="bubble plain ${d.ask.done.right ? 'good' : ''}">${d.ask.done.right ? '说对了！＋1 金币。' : `你选的是「${esc(d.ask.done.pick)}」。`}${esc(d.key || '')}</div>` : d.key ? `<div class="bubble plain good">${esc(d.key)}</div>` : ''
   return `<div class="verdict"><b>${d.ok ? '做对了！' : '这一题，看看哪里不一样'}</b></div>
+    ${d.redo === 'ok' ? '<div class="bubble plain good">复习成功！昨天错过的这类题，今天做对了。</div>' : d.redo === 'again' ? '<div class="bubble plain">这类题昨天也错过。看看正确做法，过两天它还会再来。</div>' : ''}
+    ${ask}${said}
     ${habits ? `<div class="conds">${habits}</div>` : ''}
     <div class="card items">${(d.items || []).map(x => `<div class="${x.good}"><i>${mark[x.good]}</i><span>${esc(x.msg)}${x.good !== 'y' ? sk(x.cat) : ''}</span></div>`).join('')}${extra}</div>
     ${d.ok ? '' : `<details class="result-details" ${d.rightSvg || d.stemSvg ? 'open' : ''}><summary>完整做法</summary><div class="right">${d.stemSvg || d.rightSvg ? `<div class="sol-figs">${d.stemSvg ? `<div class="sol-fig"><small>原图</small>${d.stemSvg}</div>` : ''}${d.rightSvg ? `<div class="sol-fig"><small>正确图形</small>${d.rightSvg}</div>` : ''}</div>` : ''}${d.lines.map(esc).join('<br>')}${d.explain ? `<br><span class="dim">${esc(d.explain)}</span>` : ''}</div></details>`}
@@ -916,6 +932,7 @@ function vQResult(g) {
     ${d.keywordPenalty ? `<p class="dim">核心关键词漏圈扣 ${d.keywordPenalty} 金币，本题实际少得 ${d.penaltyApplied} 金币，已计入上方奖励。</p>` : ''}
     <p class="dim">${d.ok ? [d.bonus ? '连续 5 题第一次就对，再加 5。' : '', d.l2 ? '用了 2 级帮忙，这题没有过程奖。' : d.pb ? `过程奖 ＋${d.pb} 已算在里面。` : '', d.patrol ? '今天没有急着答错的题，得到 1 个「巡逻」技能点。' : '', d.extra ? '加练的题金币减半。' : ''].join('') : (d.flash ? '太快啦，还没看清题。接下来几题我们慢慢来。' : (d.c ? `做对的部分给了 ${d.c} 金币，错的那一处看看正确做法。过两天它会换个样子再来。` : '这题没有做对的部分，所以没有金币。过两天它会换个样子再来。'))}</p>
     </details>${d.day ? `<div class="bubble plain">今天的任务做完了，${name()}已经陪你 ${d.day} 天。</div>` : ''}
+    ${d.home ? `<div class="bubble plain good">${name()}旅行回来啦${d.home.card ? '，还带回一张明信片' : ''}！回小屋看看它。</div>` : ''}
     ${d.grew ? `<div class="bubble plain">${name()}长大了，现在是${STAGES[d.grew].n}！回小屋看看。</div>` : ''}
     ${d.wish ? `<div class="bubble plain">这周来满啦！可以去找爸爸妈妈兑换心愿：${esc(d.wish)}。</div>` : ''}
     ${b ? `<div class="bubble plain">${b.pass ? `打败怪兽，闯关成功！${b.n} 题答对 ${b.okN} 题，再得 ${b.coins} 金币${b.story ? `，解锁了故事书第 ${b.story} 页` : b.card ? `。这一章的故事读完了，${name()}带回一张明信片` : ''}。` : `闯关 ${b.n} 题答对 ${b.okN} 题，这次差一点。${challengeRetry()}`}</div>` : ''}
@@ -932,6 +949,22 @@ function vWalk() {
   return `<div class="bubble plain good">跟着正确做法再做一遍，不计金币。第 ${W.i + 1} / ${Q.fin.walk.length} 步</div><div class="right"><b>正确做法</b><br>${Q.fin.lines.map(esc).join('<br>')}</div>${done ? `<div class="card items">${done}</div>` : ''}
     <div class="card"><div class="ans">${esc(l)} ${box(W.input, true, W.bad ? 'bad' : '')} ${slot} ${esc(r)}</div></div>${pad(st.units || null, '填好了', 'walkgo')}`
 }
+/** 交卷前的检查：选择题太快时问一句；应用题先在题干里指出问句，再和自己的答句对一对；长度、统计两类逐条勾 */
+function vCheck() {
+  const R = Q.checkPrompt
+  if (R.kind === 'rush') return `<section class="card review-task check-reminder"><h2>先别急</h2><p>${esc(R.text)}</p><button class="btn alt" data-a="checkback">再看一眼</button><button class="btn" data-a="checksend">确定，交卷</button></section>`
+  if (R.pick && !Q.pointed) return `<section class="card review-task check-reminder"><h2>交卷前，指一指</h2><p>${esc(R.text)}</p><div class="opts">${R.pick.map(o => `<button data-a="checkpoint" data-v="${o.i}">${esc(o.t)}</button>`).join('')}</div><button class="btn alt" data-a="checkback">回去改</button></section>`
+  if (R.pick) return `<section class="card review-task check-reminder"><h2>对一对</h2><div class="check-compare"><p><small>题目问</small><b>${esc(Q.pointed.ask)}</b></p><p><small>你的答句</small><b>${esc(myAnswer())}</b></p></div><p class="dim">最后一步求的是不是这个量？单位合适吗？</p>${Q.pointed.paid ? '<p class="review-reward">一下就找到了问句 ＋1 金币</p>' : ''}<button class="btn alt" data-a="checkback">回去改</button><button class="btn" data-a="checksend">对得上，交卷</button></section>`
+  if (R.ticks) { const on = new Set(Q.ticks || []), all = R.ticks.every((_, j) => on.has(j)); return `<section class="card review-task check-reminder"><h2>交卷前，逐条勾一勾</h2><p>${esc(R.text)}</p><div class="opts copts">${R.ticks.map((t, j) => `<button class="${on.has(j) ? 'on' : ''}" data-a="checktick" data-v="${j}" aria-pressed="${on.has(j)}">${on.has(j) ? '✓ ' : ''}${esc(t)}</button>`).join('')}</div><button class="btn alt" data-a="checkback">回去改</button><button class="btn" data-a="checksend" ${all ? '' : 'disabled'}>${all ? '都核对过了，交卷' : '每一条核对过就点一下'}</button></section>` }
+  return `<section class="card review-task check-reminder"><h2>交卷前，检查这一点</h2><p>${esc(R.text)}</p><button class="btn alt" data-a="checkback">回去检查</button><button class="btn" data-a="checksend">检查好了，交卷</button></section>`
+}
+/** 孩子自己写的答句（最后一个「写答句」步骤），对一对时摆在问句旁边 */
+function myAnswer() {
+  const j = Q.flow.map(b => b.type).lastIndexOf('say'), b = Q.flow[j], r = Q.rec[j]
+  if (!b || !r) return '（还没写答句）'
+  if (b.cells) { const parts = String(b.ask || '').split('□'); return parts.map((x, k) => x + (k < parts.length - 1 ? `${r.vs?.[k] ?? '?'}${r.units?.[k] ? ' ' + r.units[k] : ''}` : '')).join('') + (b.tail || '') }
+  return `${b.ask || ''} ${r.v ?? '?'}${r.unit ? ' ' + r.unit : ''}${b.tail ? ' ' + b.tail : ''}`.trim()
+}
 function vQ() {
   const g = Q.demo ? { name: '试一试', items: [Q.demo] } : groups().find(x => x.id === Q.gid), it = curItem()
   const total = g.total ?? g.items.length, idx = g.items.indexOf(it) + 1 + Math.max(0, (g.completed || 0) - g.items.filter(x => x.done).length)
@@ -939,7 +972,7 @@ function vQ() {
   const live = !Q.fin && !Q.catch && !Q.walk && !Q.cover
   const bar = Q.flow.length > 1 ? `<div class="stepbar">${live && Q.i > 0 ? '<button class="pill" data-a="backto" data-v="">‹ 上一步</button>' : ''}<div class="steps" style="grid-template-columns:repeat(${Q.flow.length},1fr)">${Q.flow.map((t, i) => live && i < Q.i ? `<button class="done" data-a="backto" data-v="${i}">${STEP_NAME[t.type]}</button>` : `<span class="${Q.fin || i < Q.i ? 'done' : i === Q.i ? 'now' : ''}">${STEP_NAME[t.type]}</span>`).join('')}</div></div>` : ''
   return `<div class="top qtop"><button class="back" data-a="go" data-v="quests" aria-label="回到任务">‹</button><h1>${esc(g.name)} ${idx}/${total}</h1>${!Q.demo && !Q.fin && !Q.catch && !Q.walk ? '<button class="pill scr" data-a="skip">跳过</button>' : ''}<button class="pill scr" data-a="scratch">草稿</button>${!Q.fin ? coin('最高 ' + (g.extra ? Math.ceil(it.max / 2) : it.max)) : ''}</div>
-  <div class="body qbody">${Q.gid === 'friday' && !Q.demo ? vBoss() : ''}${Q.cover ? `<div class="cover">${away() ? '' : `${faceHtml("thinking", "question-cover")}`}<b style="font:400 30px var(--kid)">慢慢来</b><span>${away() ? '先把题目再读一遍，想一想条件。' : name() + '在帮你把题目再读一遍……'}</span></div>` : ''}${bar}${Q.walk ? vWalk() : Q.fin ? (!Q.fin.review && (it.segs || it.format === 'stat') ? qText() : '') + vQResult(g) : Q.checkPrompt ? `<section class="card review-task check-reminder"><h2>交卷前，检查这一点</h2><p>${esc(Q.checkPrompt.text)}</p><button class="btn alt" data-a="checkback">回去检查</button><button class="btn" data-a="checksend">检查好了，交卷</button></section>` : vStep()}${Q.msg ? `<div class="note qerror" role="alert"><p>${esc(Q.msg)}</p><button class="btn alt" data-a="recover">刷新任务状态</button></div>` : ''}</div>
+  <div class="body qbody">${Q.gid === 'friday' && !Q.demo ? vBoss() : ''}${Q.cover ? `<div class="cover">${away() ? '' : `${faceHtml("thinking", "question-cover")}`}<b style="font:400 30px var(--kid)">慢慢来</b><span>${away() ? '先把题目再读一遍，想一想条件。' : name() + '在帮你把题目再读一遍……'}</span></div>` : ''}${bar}${Q.walk ? vWalk() : Q.fin ? (!Q.fin.review && (it.segs || it.format === 'stat') ? qText() : '') + vQResult(g) : Q.checkPrompt ? vCheck() : vStep()}${Q.msg ? `<div class="note qerror" role="alert"><p>${esc(Q.msg)}</p><button class="btn alt" data-a="recover">刷新任务状态</button></div>` : ''}</div>
   ${vDock()}${Q.menu ? vMenu() : ''}${Q.scratch ? '<div class="scratch"><canvas id="scratch"></canvas><div class="duo"><button class="btn alt" data-a="sclear">擦干净</button><button class="btn" data-a="scratch">关上</button></div></div>' : ''}${Q.catch ? vCatch() : ''}${Q.pending ? `<div class="toast" role="status" aria-live="polite">${esc(Q.pending)}</div>` : ''}${Q.fire ? `<div class="toast fire"><img src="/pet/badge-${SKILLS.find(x => x.k === Q.fire.k).badge}.webp" alt="">${esc(Q.fire.text)}</div>` : ''}`
 }
 /** 草稿纸：随手写画，不保存、不判分 */
@@ -1065,7 +1098,15 @@ const QA = {
   pickgo(i, el) { if (Q.fin || Q.catch) return; const t = el?.textContent?.trim(); save({ i: +i, ...(t ? { t: t.slice(0, 80) } : {}) }); return next() },
   zone(z) { Q.zone = +z },
   blank(i) { Q.cur = +i },
-  seg(i) { i = +i; if (greyed(i)) return; Q.sel.has(i) ? Q.sel.delete(i) : Q.sel.add(i) },
+  seg(i) {
+    i = +i; if (greyed(i)) return
+    const a = Q.demo ? -1 : curItem()?.qseg ?? -1
+    // 先圈问句：问句还没圈时，点别处只提醒；问句要最后一个才能取消
+    if (a >= 0 && !Q.sel.has(a) && i !== a) { sayPet('先找问句：题目最后问的是什么？点那一句。'); Q.fx.ask = true; return }
+    if (a >= 0 && i === a && Q.sel.has(a) && Q.sel.size > 1) { sayPet('问句先留着，其他的可以随时取消。'); return }
+    Q.sel.has(i) ? Q.sel.delete(i) : Q.sel.add(i)
+    if (a >= 0 && i === a && Q.sel.has(a)) { Q.fx.ask = false; sayPet('找到问句了！再圈决定怎么算的地方。') }
+  },
   chip(i) { i = +i; if (Q.expr.some(e => e.chip === i)) return; const x = chipVal(step(), i); if (!Number.isFinite(x)) return sayPet('这张卡要用上一步的得数，上一步还没填。点「上一步」回去填上。'); Q.expr.push({ x, chip: i }) },
   tcell(i) { Q.pos = +i },
   ccell(k) { Q.pos = Q.seq.indexOf(k) },
@@ -1075,7 +1116,21 @@ const QA = {
   tapop(k) { k = +k; const L = Q.lines.at(-1); if (Q.op === k) { Q.op = null; return } if (canTap(L.t, k)) Q.op = k },
   unit(u) { if (busy || Q?.pending) return; if (Q?.walk) { Q.walk.unit = u && Q.walk.unit !== u ? u : null; return } if (Q && !Q.fin && step().cells) { Q.units[Q.cur] = Q.units[Q.cur] === u ? null : u; return } if (Q && !Q.fin) Q.unit = u && Q.unit !== u ? u : null },
   recover() { return waitQuestion('正在刷新任务，请稍等…', refreshQuestion) },
-  checkback() { if (busy || Q?.pending) return; Q.checkReady = true; Q.checkPrompt = null },
+  checkback() { if (busy || Q?.pending) return; Q.checkReady = true; Q.checkPrompt = null; Q.pointed = null; Q.ticks = [] },
+  checkpoint(i) {
+    if (!Q?.checkPrompt?.pick || Q.pending) return
+    const q = Q
+    return run(async () => {
+      const r = await api('/check-reminder', { item: q.id, point: +i }); V = r.view
+      if (r.point.ok) { q.pointed = r.point; sayPet('找到了！把问句和你的答句对一对。'); if (r.point.paid) sfx('coin') } else sayPet('这是题目里的条件。再找找：题目最后问的是什么？')
+    })
+  },
+  explain(v) {
+    if (!Q?.fin?.ask || Q.fin.ask.done) return
+    const q = Q
+    return run(async () => { const r = await api('/act', { kind: 'explain', item: q.id, v }); V = r.view; if (r.fin) q.fin = r.fin; sayPet(r.msg); if (r.fin?.ask?.done?.right) sfx('happy') })
+  },
+  checktick(j) { j = +j; const on = new Set(Q.ticks || []); on.has(j) ? on.delete(j) : on.add(j); Q.ticks = [...on] },
   checksend() { return submitQ(true) },
   reviewcheck() { return reviewAction('check') },
   reviewhelp(action) { return reviewAction(action) },
@@ -1097,7 +1152,7 @@ const QA = {
   shut() { Q.menu = null },
   use(v) { const [k, L] = v.split(':'); return run(() => useSkill(k, +L)) },
   fix() { const c = Q.catch; Q.catch = null; Q.caught = c; Q.rec = Q.rec.slice(0, c.step + 1); Q.i = c.step; enter(); sayPet(`${c.n}接住了：${c.msg}。改好再交。`, 'skill'); Q.t0 = Date.now() },
-  next() { if (Q.fin?.review?.status === 'pending') return reviewAction('skip'); const g = groups().find(x => x.id === Q.gid), it = nextItem(g); if (it) return startQ(g, it); Q = null; page = V.allDone ? 'result' : 'quests'; if (V.allDone) chat('after_practice') },
+  next() { if (Q.fin?.review?.status === 'pending') return reviewAction('skip'); const g = groups().find(x => x.id === Q.gid), it = nextItem(g); if (it) return startQ(g, it); if (g && !g.boss && !g.friday && !g.extra && !g.sample && !V.allDone) brk = Date.now(); Q = null; page = V.allDone ? 'result' : 'quests'; if (V.allDone) chat('after_practice') },
   group(id) { const g = groups().find(x => x.id === id), it = g && nextItem(g); if (it) startQ(g, it) },
   skip() {
     // 跳过：这题先放到这一组最后，做了一半的留着，回来接着做
@@ -1142,13 +1197,13 @@ function vSkills() {
       ${sel === '漏题' ? '' : `<div class="bars"><span>下一个技能点</span><span class="bar s"><i style="width:${s.prog[sel] * 20}%"></i></span><span>${s.prog[sel]} / 5</span></div>`}
       <p class="dim" style="margin-top:6px">${lv >= 3 ? '已经学满了。' : `学第 ${lv + 1} 级要 ${cost} 个「${k.s}」技能点，现在有 ${have} 个。`}${sel === '漏题' ? '' : '换了样子的题第一次就做对，每 5 道得 1 点。'}</p>
       <ol class="unlock">${SKILL_PET[sel].map((t, i) => `<li class="${i < lv ? 'ok' : ''}">第 ${i + 1} 级：${t}${i < lv ? ' ✓' : ''}</li>`).join('')}</ol></div>
-    <button class="btn" data-a="learn" ${!away() && lv < 3 && have >= cost ? '' : 'disabled'}>${away() ? '找回宠物后再学本领' : lv >= 3 ? '学满了' : have >= cost ? `教${name()}学「${k.n}」第 ${lv + 1} 级` : `还差 ${cost - have} 个技能点`}</button></div>`
+    <button class="btn" data-a="learn" ${!away() && lv < 3 && have >= cost ? '' : 'disabled'}>${away() ? '小狗回家后再学本领' : lv >= 3 ? '学满了' : have >= cost ? `教${name()}学「${k.n}」第 ${lv + 1} 级` : `还差 ${cost - have} 个技能点`}</button></div>`
 }
 const COLORS = { yard: '#d9682e', park: '#3f9c5f', snow: '#5b8fc9', month: '#cf406a', home: '#e9a23b' }
 function vShop() {
   const s = S(), m = month(), left = Math.max(0, JAR.goal - s.jar), open = D() < SEASON.ceremony && !s.graduated
   const icon = x => s.own[x.k] ? `<button class="shop-item ${propClass(x.k)}" ${propAttrs(x.k)} ${away() ? 'disabled' : ''}>${itemIcon(x.k)}</button>` : itemIcon(x.k)
-  const buy = (x, lock) => s.own[x.k] ? (['scarf', 'bow', 'hat'].includes(x.k) ? `<button class="buy equip" data-a="equip" data-v="${x.k}" ${away() ? 'disabled' : ''}>${away() ? '找回后再戴' : wornAccessory(s, x.k === 'hat' ? 'head' : 'neck') === x.k ? '收起来' : '戴上'}</button>` : `<button class="buy" ${propAttrs(x.k)} ${away() ? 'disabled' : ''}>${away() ? '找回后再玩' : '摸摸看'}</button>`) : lock ? `<span class="dim">${lock}</span>` : `<button class="buy" data-a="buy" data-v="${x.k}" ${s.coins < x.p ? 'disabled' : ''}><i class="ico coin"></i>${x.p}</button>`
+  const buy = (x, lock) => s.own[x.k] ? (['scarf', 'bow', 'hat'].includes(x.k) ? `<button class="buy equip" data-a="equip" data-v="${x.k}" ${away() ? 'disabled' : ''}>${away() ? '回家后再戴' : wornAccessory(s, x.k === 'hat' ? 'head' : 'neck') === x.k ? '收起来' : '戴上'}</button>` : `<button class="buy" ${propAttrs(x.k)} ${away() ? 'disabled' : ''}>${away() ? '回家后再玩' : '摸摸看'}</button>`) : lock ? `<span class="dim">${lock}</span>` : `<button class="buy" data-a="buy" data-v="${x.k}" ${s.coins < x.p ? 'disabled' : ''}><i class="ico coin"></i>${x.p}</button>`
   const row = (x, _color, sub, lock) => `<div class="srow">${icon(x)}<span><b>${esc(x.n)}</b><small>${sub}</small></span>${buy(x, lock)}</div>`
   const bagRow = x => row(x, '', `${x.d} · 背包里 ${x.kind === 'toy' ? (s.toy[x.k] || 0) + ' 次' : (s.bag[x.k] || 0) + ' 份'}`)
   const places = PLACES.filter(p => GOODS.some(g => g.place === p.k)).map(p => { const on = placeOpen(p, stage(), D()); return `<div><h3>${p.n}${on ? '' : ' · 还没开放'}</h3>${GOODS.filter(g => g.place === p.k).map(g => row(g, COLORS[p.k], g.d, on ? '' : '开放后')).join('')}</div>` }).join('')
@@ -1192,7 +1247,7 @@ function vStory() {
 // ---------- 学期地图和地方 ----------
 const weekOf = d => Math.floor(dayDiff(SEASON.start, d) / 7)
 const WEEKS = Math.ceil(dayDiff(SEASON.start, SEASON.ceremony) / 7)
-const me = () => away() ? '<span class="me away-map">出走</span>' : `<span class="me"><img src="${stage() ? `/pet/s${stage()}-face-happy.webp` : '/pet/s0.webp'}" alt=""></span>`
+const me = () => away() ? '<span class="me away-map">旅行</span>' : `<span class="me"><img src="${stage() ? `/pet/s${stage()}-face-happy.webp` : '/pet/s0.webp'}" alt=""></span>`
 const openDate = p => p.finale ? SEASON.finale : STAGES[p.st].from || SEASON.start
 function placeCard(p, hintNext) {
   const open = placeOpen(p, stage(), D()), g = STAGES[p.st]
@@ -1213,19 +1268,19 @@ function vMap() {
     rows += `<div class="wk ${w < now ? 'past' : w === now ? 'now' : ''}" ${w === now ? 'id="now"' : ''}>${w === now ? me() : ''}第 ${w + 1} 周 · ${md(mon)}–${md(addDays(mon, 6))} ${tags}${peek}</div>`
   }
   rows += `<div class="wk ${now >= WEEKS ? 'now' : ''}" ${now >= WEEKS ? 'id="now"' : ''}>${now >= WEEKS ? me() : ''}${md(addDays(SEASON.ceremony, 1))} 以后 · 寒假 <span class="hol">下学期开学换新朋友</span></div>`
-  return `<div class="top"><h1>学期地图</h1>${coin(s.coins)}</div><div class="body"><p class="dim">从小屋出发，${md(SEASON.finale)} 走到毕业礼堂。${away() ? '宠物出走了，可以继续练习攒金币找回。' : name() + '停在这一周。'}</p><div class="road">${rows}</div></div>`
+  return `<div class="top"><h1>学期地图</h1>${coin(s.coins)}</div><div class="body"><p class="dim">从小屋出发，${md(SEASON.finale)} 走到毕业礼堂。${away() ? '小狗去旅行了，做完一张题卡它就回家。' : name() + '停在这一周。'}</p><div class="road">${rows}</div></div>`
 }
 function vPlace() {
   const p = PLACES.find(x => x.k === place), s = S(), walked = V.walked
   if (!p || !placeOpen(p, stage(), D())) { page = 'map'; return vMap() }
   if (p.finale) return `<div class="top"><button class="back" data-a="go" data-v="map" aria-label="回地图">‹</button><h1>毕业礼堂</h1>${coin(s.coins)}</div><div class="body">
-    <div class="bubble" role="status" aria-live="polite">${away() ? '宠物出走了，先回小屋找回它吧。' : esc(say) || (late() ? '小狗在小屋睡觉，先轻轻看看彩旗吧。' : '点点小狗和舞台，一起练习打招呼吧！')}</div><div class="scene" ${away() ? '' : 'data-a="explore"'}>${away() ? '' : sceneTouch('explore', '探索毕业礼堂')}${scene('hall')}${late() || away() ? '' : petHtml({ cap: true, awake: true, interactive: true })}</div><div class="bubble plain">周五 ${md(SEASON.ceremony)} 在这里举行毕业典礼。典礼上会打开储蓄罐，还会做一本学期纪念册。</div>
-    <button class="btn" data-a="ceremony" ${D() >= SEASON.ceremony && !s.graduated && !away() ? '' : 'disabled'}>${away() ? '找回宠物后再举行毕业典礼' : s.graduated ? '毕业典礼办完啦' : D() >= SEASON.ceremony ? '举行毕业典礼' : `${+SEASON.ceremony.slice(5, 7)} 月 ${+SEASON.ceremony.slice(8)} 日周五举行`}</button></div>`
+    <div class="bubble" role="status" aria-live="polite">${away() ? '小狗去旅行了，做完一张题卡它就回家。' : esc(say) || (late() ? '小狗在小屋睡觉，先轻轻看看彩旗吧。' : '点点小狗和舞台，一起练习打招呼吧！')}</div><div class="scene" ${away() ? '' : 'data-a="explore"'}>${away() ? '' : sceneTouch('explore', '探索毕业礼堂')}${scene('hall')}${late() || away() ? '' : petHtml({ cap: true, awake: true, interactive: true })}</div><div class="bubble plain">周五 ${md(SEASON.ceremony)} 在这里举行毕业典礼。典礼上会打开储蓄罐，还会做一本学期纪念册。</div>
+    <button class="btn" data-a="ceremony" ${D() >= SEASON.ceremony && !s.graduated && !away() ? '' : 'disabled'}>${away() ? '小狗回家后再举行毕业典礼' : s.graduated ? '毕业典礼办完啦' : D() >= SEASON.ceremony ? '举行毕业典礼' : `${+SEASON.ceremony.slice(5, 7)} 月 ${+SEASON.ceremony.slice(8)} 日周五举行`}</button></div>`
   const items = GOODS.filter(g => g.place === p.k), got = s.cards.filter(c => c.k === p.k).length
   return `<div class="top"><button class="back" data-a="go" data-v="map" aria-label="回地图">‹</button><h1>${p.n}</h1>${coin(s.coins)}</div><div class="body">
-    <div class="bubble" role="status" aria-live="polite">${away() ? '宠物出走了，先回小屋找回它吧。' : esc(say) || (late() ? '小狗在小屋里睡觉。先看看风景，醒来再一起散步吧。' : needsRest(s.needs) ? '慢慢逛一会儿也很好，或先回小屋吃一点。' : `这里是${p.n}！${walked ? '今天已经散过步啦。' : '我们去走一走吧？'}`)}</div>
-    <div class="scene" ${away() ? '' : 'data-a="explore"'}>${away() ? '' : sceneTouch('explore', `探索${p.n}，和小狗玩一玩`)}${scene(p.k, away() ? { thumb: true, card: true } : {})}${p.k === 'snow' ? fx('snow', 18) : p.k === 'yard' ? fx('leaf', 8) : ''}${late() || away() ? '' : petHtml({ awake: true, interactive: true })}</div>${away() ? '<button class="btn alt" data-a="go" data-v="home">回小屋找回宠物</button>' : `<p class="dim">点点风景${late() ? '' : '、小狗'}和摆设，看看有什么小发现。</p>`}
-    <button class="btn" data-a="trip" ${walked || late() || away() ? 'disabled' : ''}>${away() ? '找回宠物后再一起散步' : late() ? '小狗睡醒后再一起散步' : walked ? '今天散过步了，明天再来' : `去散步${p.trip ? `（${p.trip} 金币）` : '（自家院子，免费）'}`}<small>心情 ＋20 · 这里的明信片 ${got} / 4</small></button>
+    <div class="bubble" role="status" aria-live="polite">${away() ? '小狗去旅行了，做完一张题卡它就回家。' : esc(say) || (late() ? '小狗在小屋里睡觉。先看看风景，醒来再一起散步吧。' : needsRest(s.needs) ? '慢慢逛一会儿也很好，或先回小屋吃一点。' : `这里是${p.n}！${walked ? '今天已经散过步啦。' : '我们去走一走吧？'}`)}</div>
+    <div class="scene" ${away() ? '' : 'data-a="explore"'}>${away() ? '' : sceneTouch('explore', `探索${p.n}，和小狗玩一玩`)}${scene(p.k, away() ? { thumb: true, card: true } : {})}${p.k === 'snow' ? fx('snow', 18) : p.k === 'yard' ? fx('leaf', 8) : ''}${late() || away() ? '' : petHtml({ awake: true, interactive: true })}</div>${away() ? '<button class="btn alt" data-a="go" data-v="quests">去做题，接小狗回家</button>' : `<p class="dim">点点风景${late() ? '' : '、小狗'}和摆设，看看有什么小发现。</p>`}
+    <button class="btn" data-a="trip" ${walked || late() || away() ? 'disabled' : ''}>${away() ? '小狗回家后再一起散步' : late() ? '小狗睡醒后再一起散步' : walked ? '今天散过步了，明天再来' : `去散步${p.trip ? `（${p.trip} 金币）` : '（自家院子，免费）'}`}<small>心情 ＋20 · 这里的明信片 ${got} / 4</small></button>
     <div class="card"><b>${p.n}的摆设</b><div class="own">${items.map(i => `<button class="${s.own[i.k] ? 'have' : ''}" data-a="${s.own[i.k] ? 'item' : 'buy'}" data-v="${i.k}" ${(s.own[i.k] && away()) || (!s.own[i.k] && s.coins < i.p) ? 'disabled' : ''}>${itemIcon(i.k)}${esc(i.n)}<small>${s.own[i.k] ? '摆好了 · 摸摸看' : `${i.p} 金币`}</small></button>`).join('')}</div><p class="dim">买了就摆在这里，点一下就能和小狗一起玩。</p></div></div>`
 }
 // 地点插画：素材还没画，先用代码画（院子、公园、雪山、礼堂）
@@ -1291,7 +1346,7 @@ function vBook() {
       <div><b>${s.days}</b><small>陪伴天数</small></div><div><b>${s.qn}</b><small>一起做的题</small></div><div><b>${learned}</b><small>学会的本领</small></div>
       <div><b>${s.cards.length} / 12</b><small>明信片</small></div><div><b>${s.story} / ${STORY_PAGES}</b><small>故事书</small></div><div><b>${(s.visited || []).length} / 3</b><small>去过的地方</small></div></div>
       ${rate}<p class="dim">毕业旅行基金：${s.jar} / ${JAR.goal}</p>
-      ${s.graduated ? `<p><b>毕业典礼办完啦（${md(s.grad)}）。</b></p>` : `<button class="btn" data-a="ceremony" ${D() >= SEASON.ceremony && !away() ? '' : 'disabled'}>${away() ? '找回宠物后再举行毕业典礼' : D() >= SEASON.ceremony ? '举行毕业典礼' : `周五 ${md(SEASON.ceremony)} 举行毕业典礼`}</button>`}</div>`
+      ${s.graduated ? `<p><b>毕业典礼办完啦（${md(s.grad)}）。</b></p>` : `<button class="btn" data-a="ceremony" ${D() >= SEASON.ceremony && !away() ? '' : 'disabled'}>${away() ? '小狗回家后再举行毕业典礼' : D() >= SEASON.ceremony ? '举行毕业典礼' : `周五 ${md(SEASON.ceremony)} 举行毕业典礼`}</button>`}</div>`
     : `<div class="card"><b>毕业周还有 ${dayDiff(D(), SEASON.finale)} 天</b><p class="dim">${md(SEASON.finale)} 起，这里会变成${name()}的学期纪念册，周五 ${md(SEASON.ceremony)} 举行毕业典礼。</p></div>`
   const full = SKILLS.filter(x => s.skill[x.k] >= 3)
   const pages = full.map(x => { const m = s.album.filter(a => a.t.includes(`「${x.n}」`)); return `<div class="card memo"><img src="/pet/badge-${x.badge}.webp" alt=""><span><b>${x.n} · 学满三级</b><small>${m.map(a => md(a.at)).join(' → ')}</small>${x.s}的好习惯，${name()}都记住了。</span></div>` }).join('')
@@ -1412,6 +1467,7 @@ function render() {
 
 const A = {
   ...QA,
+  brkdone() { brk = 0 },
   cacheMotion,
   go(v) { storeDraft(); const changed = page !== v; if (changed) stopMotion(); page = v; Q = null; sheet = null; if (v === 'home' && changed) chat(); if (['shop', 'place'].includes(v)) say = ''; if (v === 'result' && changed && !late()) strike('proud') },
   postcard(v) { const [k, i] = v.split(':'); card = S().cards.find(c => c.k === k && c.i === +i); if (card) { sheet = 'postcard'; setTimeout(() => document.querySelector('.postcard-view [data-a="close"]')?.focus(), 0) } },
@@ -1456,7 +1512,7 @@ const onAct = e => {
   const locked = page === 'q' && (busy || Q?.pending)
   if (t) ops.act(t.dataset.a, t.dataset.v, t.disabled || locked || (Q?.cover && page === 'q' && t.dataset.a !== 'go'))
   if (!t || t.disabled || locked || (Q?.cover && page === 'q' && t.dataset.a !== 'go')) return
-  if (away() && ['tap', 'care', 'quiet', 'equip', 'event', 'ball', 'feed', 'hidestart', 'hard', 'cup', 'trick', 'trip', 'explore', 'item', 'learn', 'ceremony'].includes(t.dataset.a)) { showToast('先回小屋找回宠物，再一起玩。'); render(); return }
+  if (away() && ['tap', 'care', 'quiet', 'equip', 'event', 'ball', 'feed', 'hidestart', 'hard', 'cup', 'trick', 'trip', 'explore', 'item', 'learn', 'ceremony'].includes(t.dataset.a)) { showToast('小狗在旅行，做完一张题卡它就回家。'); render(); return }
   if (t.classList.contains('sheet') && e.target !== t) return        // 点弹层里面不关
   const restore = e.detail === 0 && ['item', 'explore', 'tap'].includes(t.dataset.a) && document.activeElement === t
   const selector = `[data-a="${t.dataset.a}"]${t.dataset.v ? `[data-v="${t.dataset.v}"]` : ''}`
@@ -1464,6 +1520,16 @@ const onAct = e => {
   if (!(r instanceof Promise)) { render(); if (restore) document.querySelector(`${selector}[tabindex],button${selector}`)?.focus({ preventScroll: true }) }
 }
 document.addEventListener('click', onAct)
+document.addEventListener('pointerdown', () => { if (page === 'q' && Q) Q.lastAct = Date.now() }, true)
+// 卡住提醒：题目页 45 秒没有任何点按，小狗轻轻提醒一次（每题一次）
+const IDLE_MS = 45000
+setInterval(() => {
+  if (page !== 'q' || !Q || Q.demo || Q.fin || Q.checkPrompt || Q.cover || Q.catch || Q.walk || Q.nudged || Q.menu || busy || Q.pending) return
+  if (Date.now() - (Q.lastAct || Q.t0) < IDLE_MS) return
+  Q.nudged = true; ops.act('nudge'); sayPet('卡住了吗？可以打开草稿纸写一写，或者点下面的本领请小狗帮忙。'); render()
+}, 5000)
+// 小休息倒计时
+setInterval(() => { if (!brk) return; const n = brkLeft(), el = document.querySelector('[data-brk]'); if (!n) { brk = 0; if (page === 'quests') render() } else if (el) el.textContent = n }, 500)
 document.addEventListener('load', e => { if (e.target?.matches?.('img[data-motion-run]')) motionLoaded(e.target) }, true)
 document.addEventListener('error', e => { const img = e.target; if (img?.dataset?.motionFallback && img.getAttribute('src') !== img.dataset.motionFallback) { img.src = img.dataset.motionFallback; delete img.dataset.motionKey } }, true)
 motionPreference?.addEventListener?.('change', () => { if (V) render() })

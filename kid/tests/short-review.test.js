@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createApi } from '../server/game.js'
+import { createApi, warmRedo } from '../server/game.js'
+import { askSeg, publicItem } from '../../shared/contract.js'
 
 const DATE = '2026-10-29', WEEK = '2026-W44'
 const oral = id => ({ id, tpl: id, group: 'g', format: 'oral', level: '同构', kp: '02.2', err: '审题', text: '174 + 148', answer: 322, price: 12 })
@@ -228,4 +229,78 @@ test('同一题跨日再次诊断不给第二份奖励，另一题仍可获得',
   const result = (await f.call('/review', { item: 'again', review_id: answer.fin.review.id, action: 'check', value: '单位', request_id: 'day-two' })).out
   assert.equal(result.fin.review.status, 'done'); assert.equal(result.fin.review.reward, 0)
   assert.equal(f.data.get('state').coins, coins)
+})
+
+// ---------- 2026-12-10 做题习惯：先圈问句、指一指、秒答轻拦、说出关键一步、昨日错题热身 ----------
+const segWord = id => ({ ...word(id), err: '计算失误', segs: [{ t: '每箱12盒，', k: 1 }, { t: '运来4箱，', k: 1 }, { t: '店门口有2只猫。', n: 1 }, { t: '一共有多少盒？', k: 2 }] })
+const choice = id => ({ ...oral(id), format: 'choice', mode: 'one', kp: '04.3', text: '量一支铅笔的长度，用什么单位合适？', opts: [{ t: '厘米', ok: 1 }, { t: '千米' }, { t: '米' }], answer: undefined })
+
+test('问句是最后一段带「多少 / 几」的线索；只有要圈关键词的题才把它发给页面', () => {
+  assert.equal(askSeg(segWord('w')), 3)
+  assert.equal(askSeg({ segs: [{ t: '小明有5本书', k: 2 }, { t: '店里有几只猫？', n: 1 }] }), 0)
+  assert.equal(askSeg({ segs: [] }), -1)
+  assert.equal(publicItem({ ...segWord('w'), flow: ['circle', 'build', 'chain', 'say'] }).qseg, 3)
+  assert.equal(publicItem(segWord('w')).qseg, undefined)
+})
+
+test('检查提醒先指一指问句：第一次就点对 +1 金币只发一次，点错不给，答题记录留下 point_ok', async t => {
+  const f = await fixture(t, [segWord('a'), segWord('b')])
+  const r = (await f.call('/check-reminder', { item: 'a' })).out.reminder
+  assert.equal(r.kind, 'question'); assert.deepEqual(r.pick.map(x => x.i).sort(), [0, 1, 3])
+  assert.ok(!r.pick.some(x => x.i === 2), '噪音句不进选项')
+  const c0 = f.data.get('state').coins
+  const ok = (await f.call('/check-reminder', { item: 'a', point: 3 })).out
+  assert.equal(ok.point.ok, true); assert.equal(ok.point.paid, true); assert.equal(ok.point.ask, '一共有多少盒？')
+  assert.equal((await f.call('/check-reminder', { item: 'a', point: 3 })).out.point.paid, false)
+  assert.equal(f.data.get('state').coins, c0 + 1)
+  assert.equal(f.data.get('state').daily[DATE].earnBy['检查习惯'], 1)
+  await f.call('/check-reminder', { item: 'a', point: 2 }, 400)
+  await f.answer('a', wordSteps('盒'))
+  assert.equal(f.data.get(`log:${WEEK}`)[0].check_reminder.point_ok, 1)
+  await f.call('/check-reminder', { item: 'b' })
+  const bad = (await f.call('/check-reminder', { item: 'b', point: 0 })).out
+  assert.equal(bad.point.ok, false); assert.equal(bad.point.ask, '')
+  const late = (await f.call('/check-reminder', { item: 'b', point: 3 })).out
+  assert.equal(late.point.ok, true); assert.equal(late.point.paid, false)
+  assert.equal(f.data.get('state').daily[DATE].earnBy['检查习惯'], 1)
+})
+
+test('选择题秒答先轻拦一次：不占检查提醒的每日两题，第二次直接放行', async t => {
+  const f = await fixture(t, [choice('c1'), choice('c2')])
+  const first = (await f.call('/check-reminder', { item: 'c1', ms: 2000 })).out.reminder
+  assert.equal(first.kind, 'rush')
+  assert.notEqual((await f.call('/check-reminder', { item: 'c1', ms: 2000 })).out.reminder?.kind, 'rush')
+  assert.equal((await f.call('/check-reminder', { item: 'c2', ms: 20000 })).out.reminder?.kind, undefined)
+  assert.equal(f.data.get(`check-day:${DATE}`)?.ids.length || 0, 0)
+})
+
+test('做对的应用题每天只问两道「最容易错在哪一步」，选对 +1 金币，其余直接说出关键一步', async t => {
+  const f = await fixture(t, ['a', 'b', 'c'].map(segWord))
+  const a = await f.answer('a', wordSteps('盒'))
+  assert.equal(a.fin.ok, true); assert.deepEqual([...a.fin.ask.opts].sort(), ['列式', '单位和答句', '计算'].sort())
+  assert.equal(a.fin.key, undefined)
+  const c0 = f.data.get('state').coins
+  const right = (await f.call('/act', { kind: 'explain', item: 'a', v: '计算' })).out
+  assert.equal(right.fin.ask.done.right, true); assert.match(right.fin.key, /计算/)
+  assert.equal((await f.call('/act', { kind: 'explain', item: 'a', v: '计算' })).out.msg, '已经回答过啦。')
+  assert.equal(f.data.get('state').coins, c0 + 1)
+  assert.equal(f.data.get('state').daily[DATE].earnBy['说清思路'], 1)
+  const b = await f.answer('b', wordSteps('盒')); assert.ok(b.fin.ask)
+  const wrong = (await f.call('/act', { kind: 'explain', item: 'b', v: '列式' })).out
+  assert.equal(wrong.fin.ask.done.right, false); assert.equal(f.data.get('state').coins, c0 + 1 + b.fin.c)
+  const c = await f.answer('c', wordSteps('盒'))
+  assert.equal(c.fin.ask, undefined); assert.match(c.fin.key, /关键是「计算」/)
+  assert.equal(f.data.get(`log:${WEEK}`).find(r => r.item === 'a').explain, 1)
+})
+
+test('昨天首答错的题型，今天同模板的题提到最前面热身（最多两道，分段时换到第一段）', () => {
+  const pack = { items: ['a1', 'a2', 'b1', 'b2', 'x', 'c'].map(id => ({ id, tpl: id[0] })), groups: [{ id: 'g1' }, { id: 'g2' }, { id: 'boss', boss: true }] }
+  const log = [{ day: '2026-12-08', tpl: 'b', correct: false, try: 1 }, { day: '2026-12-09', tpl: 'a', correct: false, try: 1 }, { day: '2026-12-09', tpl: 'c', correct: true, try: 1 }]
+  const plain = [{ id: 'g1', items: ['b1', 'x'] }, { id: 'g2', items: ['c', 'a2'] }, { id: 'boss', items: ['a1'] }]
+  assert.deepEqual(warmRedo(pack, log, '2026-12-10', plain), ['a2'])
+  assert.deepEqual(plain.map(g => g.items), [['b1', 'x'], ['a2', 'c'], ['a1']])
+  const sec = [{ id: 'g1', sec: 1, items: ['b1', 'x'] }, { id: 'g2', sec: 2, items: ['c', 'a2'] }]
+  assert.deepEqual(warmRedo(pack, log, '2026-12-10', sec), ['a2'])
+  assert.deepEqual(sec.map(g => g.items), [['a2', 'b1'], ['c', 'x']])
+  assert.deepEqual(warmRedo(pack, [], '2026-12-10', plain), [])
 })

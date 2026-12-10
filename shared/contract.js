@@ -390,6 +390,19 @@ const unitTarget = (seg, it) => it?.format === 'data' && it.keyword_policy === '
 export const circleRole = (seg, it) => !/[\p{L}\p{N}]/u.test(String(seg?.t || '')) ? 'ignore' : seg.n ? 'context'
   : unitTarget(seg, it) ? 'must' : seg.target === 'unit' || optionalCircleText(seg.t) || unitAsk(seg.t, it) || (it?.unit && it.unit === plain(seg.t)) ? 'support' : seg.k === 2 ? 'must' : seg.k ? 'support' : 'context'
 
+/**
+ * 应用题里「问的是什么」那一段：圈关键词时先圈它（孩子常常没读到问句就动手）。
+ * 取最后一段带「多少 / 几」且能圈的段；没有就取最后一段必圈的段。噪音句不算。找不到返回 -1。
+ */
+export function askSeg(it) {
+  const segs = it?.segs
+  if (!Array.isArray(segs) || !segs.length) return -1
+  let j = -1
+  segs.forEach((sg, i) => { if (!sg.n && ['must', 'support'].includes(circleRole(sg, it)) && /多少|几/.test(sg.t)) j = i })
+  if (j < 0) segs.forEach((sg, i) => { if (circleRole(sg, it) === 'must') j = i })
+  return j
+}
+
 // 按原文从句检查覆盖，纯标点另切成seg或添加长背景句都不会掩盖整句标记。
 function wholeCoreClauses(segs, it) {
   let text = '', marked = 0, count = 0
@@ -793,6 +806,7 @@ export function buildPack(bank, week) {
 export function publicItem(it, o = {}) {
   const p = { id: it.id, group: it.group, format: it.format, level: it.level, err: it.err, max: maxCoins(it) }
   if (it.segs) p.segs = it.segs.map(s => ({ t: s.t }))
+  if (it.segs && flowOf(it).includes('circle')) { const a = askSeg(it); if (a >= 0) p.qseg = a }      // 先圈问句
   if (['plan', 'clock', 'multi', 'multistep', 'draw', 'choice', 'bins'].includes(it.format)) p.text = it.text
   const tier = it.level === '同构' ? Math.min(1, o.tier ?? 1) : o.tier ?? 1
   if (it.format === 'stat') p.title = it.title

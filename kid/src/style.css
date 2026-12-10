@@ -625,3 +625,17 @@ table.dash tr.idle td{color:#a5ad9f}
 
 /* 复用短复盘卡片的环节选择与轻量检查提醒。 */
 .review-choices{display:grid;gap:10px}.review-choices .on{outline:3px solid var(--green,#35895a);outline-offset:1px}.review-reward{font-weight:700}.check-reminder .btn{margin-top:12px}
+/* 2026-12 做题习惯：先圈问句、交卷前指一指 / 对一对 / 逐条勾、做完一张卡歇一会儿 */
+.seg.ask{border:2px dashed var(--leaf);position:relative}
+.seg.ask.on{border:2px solid var(--leaf);background:#ffe08a}
+.seg.ask.on::before{content:"问";position:absolute;top:-12px;left:-8px;font:700 13px/20px var(--kid,sans-serif);width:20px;height:20px;border-radius:50%;background:var(--leaf);color:#fff;text-align:center}
+.seg.ask:not(.on){animation:askpulse 1.2s ease-in-out 3}
+@keyframes askpulse{50%{box-shadow:0 0 0 5px rgba(90,160,90,.25)}}
+.check-compare{display:grid;gap:10px}
+.check-compare p{display:grid;gap:2px;background:var(--bg);border-radius:12px;padding:10px 14px;margin:0}
+.check-compare small{color:#6b7568;font-size:16px}.check-compare b{font-size:22px;line-height:1.5}
+.check-reminder .opts button.on{background:var(--ok);border-color:var(--leaf)}
+.card.rest{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:14px;background:#eef7ea;border:2px solid var(--leaf)}
+.card.rest img,.card.rest video,.card.rest picture{width:72px;height:72px;object-fit:contain}.card.rest>div{display:grid;gap:4px}.card.rest b{font-size:22px}.card.rest span{font-size:18px;color:#4d5a4a}
+.card.rest i{font-style:normal;font-weight:700;color:var(--leaf)}
+@media (max-width:560px){.card.rest{grid-template-columns:1fr}.card.rest img{display:none}}

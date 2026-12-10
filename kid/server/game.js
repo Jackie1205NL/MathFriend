@@ -2,7 +2,7 @@
 // 存储只要有 get(key) / set(key, value) 两个方法：线上是 Netlify Blobs（kid/functions/kid.mjs），本地开发是文件（kid/vite.config.js）。
 import { FORMATS, needsRest, petRest, bedtimeMinutes, MIN_SECONDS, SKILLS, SKILL_COST, GOODS, DECAY, NEED_FLOOR, PATS_PER_DAY, LEVELS, LEVEL_MIX, STORY_PAGES, BOSS_SIZE, BOSS_PASS, BOSS_COINS, BOSS_RATE, EXTRA_STEP, STAGES,
   SEASON, PLACES, POSTCARDS, POSTCARD_DAYS, JAR, TRIP_MOOD, EVENT_COINS, coinsFor, maxCoins, publicItem, stageOf, placeOpen, eventOf, cleanName, addDays, dayDiff,
-  SKILL_EVERY, SKILL_USES, SKILL_AT, SKILL_L2, FLOWS, STEP_NAME, flowOf, dailyOf, DAILY_TOTAL, packDays, checkPack, packKeys, circleRole, LOG_FORMAT, toTokens, showExpr, validExpr, exprValue, exprSteps, sameNums, stripParens, nextOp, canTap, calcOp, reduceAt } from '../../shared/contract.js'
+  SKILL_EVERY, SKILL_USES, SKILL_AT, SKILL_L2, FLOWS, STEP_NAME, flowOf, dailyOf, DAILY_TOTAL, packDays, checkPack, packKeys, circleRole, askSeg, LOG_FORMAT, toTokens, showExpr, validExpr, exprValue, exprSteps, sameNums, stripParens, nextOp, canTap, calcOp, reduceAt } from '../../shared/contract.js'
 
 const DAY = 86400000
 const today = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(now)
@@ -56,15 +56,26 @@ const good = s => ['full', 'mood', 'clean'].every(k => s.needs[k] >= 60)
 const add = (s, k, v) => { s.needs[k] = Math.min(100, s.needs[k] + v) }
 /** 日记：记一件值得留下的事 */
 const mark = (s, date, t, extra = {}) => { s.album.push({ at: date, t, st: stageOf(s, date), ...extra }); if (s.album.length > 200) s.album.shift() }
-/** 两项需求真的到 0 才出走；away 留在存档里，反复打开不会重复计次。 */
-const awayCost = count => 150 + 20 * (count - 1)      // 找回金币：首次 150，以后每次多 20（2026-12-10 从 300 降下来）
+/**
+ * 两项需求真的到 0，小狗就出门旅行；away 留在存档里，反复打开不会重复计次。
+ * 2026-12-10 起不再花金币找回：孩子回来做完一张题卡（或今天的题已经做完），小狗就带着明信片回家。断档不罚回来的那一天。
+ */
 function checkAway(s, date) {
-  if (s.away) s.away.cost = Math.min(Number(s.away.cost) || Infinity, awayCost(Math.max(1, Number(s.away.count) || 1)))   // 旧存档里出走时记的 300 也按新价算
+  if (s.away) delete s.away.cost       // 旧存档里记的找回价不再用
   if (!s.hatched || s.away || Object.keys(DECAY).filter(k => s.needs[k] <= 0).length < 2) return
   const count = s.escapeCount = Math.max(0, Math.floor(Number(s.escapeCount) || 0)) + 1
-  s.away = { at: date, count, cost: awayCost(count) }
+  s.away = { at: date, count, trip: true }
   s.hide = null
-  mark(s, date, '小狗出门找个安静的地方歇一歇，等着你接它回家')
+  mark(s, date, '小狗出门旅行去了，等你回来做完一张题卡，它就回家')
+}
+/** 旅行回家：需求恢复到能好好玩的程度，带回一张明信片（集齐了就不带）。返回 { card } */
+function comeHome(s, date, now, give) {
+  s.away = null
+  for (const k of Object.keys(DECAY)) s.needs[k] = Math.max(60, s.needs[k])
+  s.needs.at = now; s.greet = date
+  const card = give(s, date)
+  mark(s, date, card ? '小狗旅行回来了，还带回一张明信片' : '小狗旅行回来了，小窝又热闹起来')
+  return { card: !!card }
 }
 /** 阶段变了就记一笔。返回新阶段（长大了）或 0。 */
 function grow(s, date) {
@@ -168,6 +179,30 @@ function sectionize(pack, groups, date) {
   const order = [...names].sort((a, b) => hash(a.name) - hash(b.name)), day = Math.floor(Date.parse(date + 'T00:00:00Z') / 864e5)
   const pick = Array.from({ length: k }, (_, j) => order[(day * k + j) % order.length])
   return [...secs.map((items, i) => ({ id: `s${i + 1}`, sec: true, name: pick[i].name, sub: pick[i].sub || '', items: items.sort((a, b) => warm(a) - warm(b) || byId[a].price - byId[b].price) })), ...groups.filter(g => boss.has(g.id))]
+}
+/**
+ * 昨天的错题今天先复现：上一个做题日第一次就错的模板，今天抽到它的新变式时，挪到第一个题型的最前面（最多 2 道）。
+ * 分了题型时和第一个题型的最后一道换位置，每个题型题数不变；没分题型时只在本组里提前。返回挪到前面的题号。
+ */
+export function warmRedo(pack, log, date, groups) {
+  const prev = log.filter(r => r.day < date).map(r => r.day).sort().at(-1)
+  if (!prev) return []
+  const tpls = new Set(log.filter(r => r.day === prev && !r.correct && r.try === 1).map(r => r.tpl))
+  const byId = Object.fromEntries(pack.items.map(it => [it.id, it])), boss = new Set(pack.groups.filter(g => g.boss).map(g => g.id))
+  const ord = groups.filter(g => !boss.has(g.id) && g.id !== 'friday'), sectioned = ord.some(g => g.sec), first = ord[0], out = []
+  if (!tpls.size || !first) return out
+  for (const g of ord) for (const id of [...g.items]) {
+    const it = byId[id]
+    if (out.length >= 2 || !it || !tpls.has(it.tpl) || out.some(x => byId[x].tpl === it.tpl)) continue
+    const home = sectioned ? first : g
+    if (home !== g) {
+      if (home.items.length <= out.length + 1) continue
+      const swap = home.items.pop(); g.items[g.items.indexOf(id)] = swap
+    } else home.items.splice(home.items.indexOf(id), 1)
+    home.items.splice(sectioned ? out.length : out.filter(x => home.items.includes(x)).length, 0, id)
+    out.push(id)
+  }
+  return out
 }
 /** 本周闯关：优先新题，不够时复习往日题；避开今天的普通题和已经交过的题。 */
 function pickChallenge(pack, log, date, today, size = BOSS_SIZE) {
@@ -305,7 +340,8 @@ export function createApi(base, env) {
     if (pack && (!day || fresh || day.week !== pack.week || day.groups.some(g => g.items.some(id => !ids.has(id))))) {
       const reserved = new Set(C?.week === wk && !C.done ? C.items : [])
       const ordinaryPack = reserved.size ? { ...pack, items: pack.items.filter(it => !reserved.has(it.id)) } : pack
-      day = { date, week: pack.week, cap, groups: pickToday(ordinaryPack, log, date, state.ladder, cap), items: {}, flash: 0, done: false }
+      const groups = pickToday(ordinaryPack, log, date, state.ladder, cap)
+      day = { date, week: pack.week, cap, groups, redo: warmRedo(pack, log, date, groups), items: {}, flash: 0, done: false }
       await S.set(`day:${date}`, day)
     }
     // 每天最多结算一轮；未完成的跨日接着做，通关以后整周锁定，换题库也不重开。
@@ -364,7 +400,7 @@ export function createApi(base, env) {
       date, now: ctx.now, rest: ctx.rest,
       state: { ...s, hide: undefined, stage: st, good: good(s), finale: date >= SEASON.finale, graduated: !!s.grad, pcPending: POSTCARD_DAYS.some(d => d > (s.pcLast || '') && d <= date) },
       week: pack?.week || null, tuning: pack?.tuning || {},
-      today: day ? day.groups.map(dg => ({ ...(dg.id === 'friday' ? { ...FRIDAY, ...progress, pass: dg.pass ?? BOSS_PASS, monster: hash(isoWeek(date)) % MONSTERS, sub: `周五到周日每天可试一次，通关后本周休息。答对 ${dg.pass ?? BOSS_PASS} 题打败怪兽，解锁一页故事` } : dg.id === 'extra' ? EXTRA : dg.id === 'sample' ? SAMPLE : dg.sec ? { id: dg.id, name: dg.name, sub: dg.sub, bucket: '' } : pack.groups.find(g => g.id === dg.id)), items: dg.items.map(id => { const it = byId[id], r = day.items[id] || {}; return { ...publicItem(it, { tier: s.tiers?.[`${it.kp}|${it.err}`]?.lv ?? 0 }), ...(dg.id === 'friday' ? { max: Math.round(maxCoins(it) * BOSS_RATE) } : {}), checkReminder: r.checkReminder || null, circle: r.circle ? circleFeedback(it, r) : null, done: r.fin || (dg.id === 'friday' && s.chal?.recs?.[id]) || null, guard: r.guard || null, caught: r.caught || null, l2: !!r.l2, help: r.help || [] } }) })) : [],
+      today: day ? day.groups.map(dg => ({ ...(dg.id === 'friday' ? { ...FRIDAY, ...progress, pass: dg.pass ?? BOSS_PASS, monster: hash(isoWeek(date)) % MONSTERS, sub: `周五到周日每天可试一次，通关后本周休息。答对 ${dg.pass ?? BOSS_PASS} 题打败怪兽，解锁一页故事` } : dg.id === 'extra' ? EXTRA : dg.id === 'sample' ? SAMPLE : dg.sec ? { id: dg.id, name: dg.name, sub: dg.sub, bucket: '' } : pack.groups.find(g => g.id === dg.id)), items: dg.items.map(id => { const it = byId[id], r = day.items[id] || {}; return { ...publicItem(it, { tier: s.tiers?.[`${it.kp}|${it.err}`]?.lv ?? 0 }), ...(dg.id === 'friday' ? { max: Math.round(maxCoins(it) * BOSS_RATE) } : {}), checkReminder: r.checkReminder || null, redo: !!day.redo?.includes(id), circle: r.circle ? circleFeedback(it, r) : null, done: r.fin || (dg.id === 'friday' && s.chal?.recs?.[id]) || null, guard: r.guard || null, caught: r.caught || null, l2: !!r.l2, help: r.help || [] } }) })) : [],
       uses: usesLeft(s, date),
       allDone: !!day?.done,
       wish: pack?.tuning?.wish ? { text: String(pack.tuning.wish), need: Number(pack.tuning.wish_days) || 4, got: s.att.week === isoWeek(date) ? s.att.days.length : 0 } : null,
@@ -826,12 +862,23 @@ export function createApi(base, env) {
     return out.length ? out : null
   }
   // 检查提醒只问一个习惯，不判答案；每天独立限两题，连续三题首答且未用本领答对后淡出。
+  // 2026-12-10「指一指」：检查要落在一个动作上。问句类先在题干里点出问的是什么，再把问句和自己的答句放在一起对；长度、统计两类逐条勾。
   function checkHabit(it) {
-    if (['04.1', '04.2'].includes(it.kp)) return { kind: 'length', text: '先看看单位是否一致，再核对量的是起点到终点的距离。' }
-    if (['data', 'bins', 'stat'].includes(it.format)) return { kind: 'count', text: '边界上的数算进去了吗？从第一个数按顺序检查，有没有漏掉或重复。' }
-    if (['word', 'plan', 'multistep'].includes(it.format)) return { kind: 'question', text: '题目最后问的是什么？再看最后一步，求的是不是这个量，单位合适吗？' }
+    if (['04.1', '04.2'].includes(it.kp)) return { kind: 'length', text: '先看看单位是否一致，再核对量的是起点到终点的距离。', ticks: ['单位一样', '从起点量到终点'] }
+    if (['data', 'bins', 'stat'].includes(it.format)) return { kind: 'count', text: '边界上的数算进去了吗？从第一个数按顺序检查，有没有漏掉或重复。', ticks: ['边界上的数看过了', '从头到尾按顺序数过一遍'] }
+    if (['word', 'plan', 'multistep'].includes(it.format)) {
+      const a = askSeg(it), habit = { kind: 'question', text: '题目最后问的是什么？再看最后一步，求的是不是这个量，单位合适吗？' }
+      if (a < 0) return habit
+      // 选项：问句 + 最多 3 段别的线索（条件），顺序按题号固定打乱
+      const others = it.segs.flatMap((sg, i) => i !== a && !sg.n && ['must', 'support'].includes(circleRole(sg, it)) ? [i] : []).sort((x, y) => hash(it.id + x) - hash(it.id + y)).slice(0, 3)
+      if (!others.length) return habit
+      return { ...habit, text: '先点一下：题目最后问的是什么？', pick: [a, ...others].sort((x, y) => hash(it.id + 'p' + x) - hash(it.id + 'p' + y)).map(i => ({ i, t: it.segs[i].t })) }
+    }
     return null
   }
+  /** 选择题作答比最短阅读时间还快：交卷前问一句（不判对错，每题一次，不占检查提醒的额度） */
+  const RUSH_FORMATS = ['choice']
+  const rushMs = it => Math.max(6, Math.round(String([it.text || '', ...(it.opts || []).map(o => o.t || '')].join('')).length / 10)) * 1000
   function habitStreak(ctx, kind) {
     const saved = ctx.state.checkHabits?.[kind]
     if (saved) return saved.streak
@@ -1032,6 +1079,17 @@ export function createApi(base, env) {
     r.events.push(event); recordReview(ctx, it, rec)
     return { fin: rec.fin }
   }
+  // 2026-12-10 做对也说清楚好在哪：这道题是冲着哪一步出的（模板的错因落在流程里的哪一步），做对后小狗点出来。
+  const STEP_LABEL = { circle: '圈关键词', goal: '先求什么', build: '列式', chain: '计算', say: '单位和答句' }
+  const ERR_STEPS = { 审题: ['goal', 'circle'], 策略缺失: ['goal', 'build'], 概念不清: ['build', 'goal'], 计算失误: ['chain'], 格式规范: ['say'] }
+  function keyStep(it) {
+    if (!['word', 'plan', 'multistep'].includes(it.format)) return null
+    const flow = flowOf(it), type = (ERR_STEPS[it.err] || []).find(t => flow.includes(t))
+    if (!type) return null
+    const opts = [...new Set(flow.map(t => STEP_LABEL[t]).filter(Boolean))]
+    return opts.length >= 2 ? { key: STEP_LABEL[type], opts } : null
+  }
+  const KEY_SAY = { 圈关键词: '读题时先找到了问的是什么', 先求什么: '先求什么找对了', 列式: '数量关系想清楚了，算式列对了', 计算: '每一步都算对了', 单位和答句: '单位和答句写对了' }
   function finish(ctx, it, rec, J) {
     const s = ctx.state, ok = J.ok, firstOk = ok && !rec.caught
     const boss = !!ctx.state.chal && !!ctx.day.groups.find(g => g.id === 'friday')?.items.includes(it.id)
@@ -1082,9 +1140,17 @@ export function createApi(base, env) {
     let refund = ''
     if (rec.guard) { const U = s.uses?.[rec.guard]; if (U && U.w3 > 0) U.w3--; refund = SKILLS.find(x => x.k === rec.guard).n; rec.guard = null }
     rec.fin = { c, core, keywordPenalty, penaltyApplied, extraKeywords, processDenied, ok, part: ok ? 1 : Math.round(frac * 100) / 100, partsOk: J.partsOk || null, pb, bonus, points, point: points[0] || '', extra: !!extra, grew: 0, items: J.items, habits: J.habits, caught: rec.caught || null, help: rec.help || [], refund, l2: !!rec.l2, ...solution(it), walk: ok ? null : walk(it) }
+    // 做对的应用题：每天抽 2 道先问「你觉得这类题最容易错在哪一步」，答完再揭晓；其余直接说出关键一步
+    const ks = ok && !boss && !ctx.day.groups.some(g => ['sample', 'extra'].includes(g.id) && g.items.includes(it.id)) ? keyStep(it) : null
+    if (ks) {
+      ctx.day.asks ||= []
+      if (ctx.day.asks.length < 2 && !ctx.day.asks.includes(it.id)) { ctx.day.asks.push(it.id); rec.askKey = ks.key; rec.fin.ask = { q: '你觉得这类题最容易在哪一步出错？', opts: [...ks.opts].sort((a, b) => hash(it.id + a) - hash(it.id + b)) } }
+      else rec.fin.key = `这题的关键是「${ks.key}」：${KEY_SAY[ks.key]}。`
+    }
+    if (ctx.day.redo?.includes(it.id)) rec.fin.redo = ok ? 'ok' : 'again'
     ctx.log.push(row(ctx, it, { try: rec.caught ? 2 : 1, correct: ok, given: J.given, ...(J.idxFix ? { idx_fix: J.idxFix } : {}), coins: c, keyword_penalty: keywordPenalty, penalty_applied: penaltyApplied, extra_keywords: extraKeywords, process_denied: processDenied, trap_error_type: ok ? null : J.items.find(x => x.good === 'n')?.cat || it.err,
       step_failed: ok ? null : J.unitMiss && J.items.filter(x => x.good === 'n').length === 1 ? '忘写单位' : STEP_NAME[flowOf(it)[J.items.find(x => x.good === 'n')?.i]] || null,
-      ms: rec.ms, ...(rec.checkReminder ? { check_reminder: { kind: rec.checkReminder.kind, shownAt: rec.checkReminder.shownAt } } : {}), help: rec.help?.length ? rec.help : null, steps: flowOf(it).map((_, i) => J.items.filter(x => x.i === i).every(x => x.good === 'y') ? 1 : 0).join('') }))
+      ms: rec.ms, ...(rec.checkReminder ? { check_reminder: { kind: rec.checkReminder.kind, shownAt: rec.checkReminder.shownAt, ...(rec.checkReminder.point ? { point_ok: rec.checkReminder.point.ok ? 1 : 0 } : {}) } } : {}), ...(rec.rush ? { rush_ms: rec.rush.ms } : {}), help: rec.help?.length ? rec.help : null, steps: flowOf(it).map((_, i) => J.items.filter(x => x.i === i).every(x => x.good === 'y') ? 1 : 0).join('') }))
     const all = ctx.day.groups.filter(g => !['friday', 'sample'].includes(g.id)).flatMap(g => g.items)      // 本周闯关和测试用的题型样板不算今天的任务
     if (all.every(id => ctx.day.items[id]?.fin) && !ctx.day.done) {
       ctx.day.done = true; if (!ctx.day.flash) { s.pts['漏题']++; rec.fin.patrol = true }
@@ -1096,6 +1162,11 @@ export function createApi(base, env) {
       if (!s.att.days.includes(ctx.date)) s.att.days.push(ctx.date)
       const need = Number(ctx.pack.tuning?.wish_days) || 4
       if (ctx.pack.tuning?.wish && s.att.days.length === need) { rec.fin.wish = String(ctx.pack.tuning.wish); mark(s, ctx.date, `这周来满 ${need} 天，可以兑换心愿：${rec.fin.wish}`) }
+    }
+    // 小狗旅行中：做完一张题卡（今天的任意一个普通题型），它就回家
+    if (s.away) {
+      const g = ctx.day.groups.find(x => !['friday', 'sample', 'extra'].includes(x.id) && x.items.includes(it.id))
+      if (g && g.items.every(id => ctx.day.items[id]?.fin)) rec.fin.home = comeHome(s, ctx.date, ctx.now, giveCard)
     }
     rec.fin.grew = grow(s, ctx.date)
     // 本周闯关：每做完一题记进 state.chal.recs（跨天也算）；全部做完时结算，答对够数就打败怪兽、解锁一页故事（不超过小狗现在的阶段；这一章读完了就改送明信片）
@@ -1195,17 +1266,28 @@ export function createApi(base, env) {
     const s = ctx.state, date = ctx.date, st = stageOf(s, date), kid = s.kid || '小主人', low = needsRest(s.needs)
     if (b.kind === 'findPet') {
       if (!s.away) return { msg: '小狗已经在家啦。' }
-      const cost = s.away.cost
-      if (s.coins < cost) return { msg: `接小狗回家要 ${cost} 金币，还差 ${cost - s.coins}。可以先做题慢慢攒。` }
-      ctx.tag = '找回宠物'; s.coins -= cost; s.away = null
-      for (const k of Object.keys(DECAY)) s.needs[k] = Math.max(50, s.needs[k])
-      s.needs.at = ctx.now; s.greet = date
-      mark(s, date, '接小狗回家了，重新把小窝照顾得暖暖的')
-      return { msg: '小狗回家啦！先吃饱、休息好，我们继续一起慢慢来。', act: ctx.rest.sleeping ? 'sleep' : 'wag' }
+      // 不花金币：今天没有题（没题库）或今天的题已经做完，直接回家；否则做完一张题卡它自己回来
+      const ordinary = ctx.day?.groups.filter(g => !['friday', 'sample', 'extra'].includes(g.id)) || []
+      if (ordinary.length && !ctx.day.done) return { msg: '小狗在旅行，做完今天的任意一张题卡，它就带着明信片回家。' }
+      const home = comeHome(s, date, ctx.now, giveCard)
+      return { msg: home.card ? '小狗旅行回来啦，还带回一张明信片！' : '小狗旅行回来啦！', act: ctx.rest.sleeping ? 'sleep' : 'wag' }
+    }
+    if (b.kind === 'explain') {
+      const rec = ctx.day?.items[b.item], A = rec?.fin?.ask
+      if (!A || !rec.askKey) return { msg: '这题不用回答这个。' }
+      if (A.done) return { msg: '已经回答过啦。', fin: rec.fin }
+      const pick = String(b.v || ''), right = pick === rec.askKey
+      if (!A.opts.includes(pick)) return { msg: '从下面几步里选一个。', fin: rec.fin }
+      A.done = { pick, right, key: rec.askKey }
+      rec.fin.key = `这题的关键是「${rec.askKey}」：${KEY_SAY[rec.askKey]}。`
+      if (right) { s.coins += 1; s.grow += 1; ctx.tag = '说清思路'; rec.fin.c += 1 }
+      const row = [...ctx.log].reverse().find(r => r.item === b.item && r.day === date)
+      if (row) row.explain = right ? 1 : 0
+      return { msg: right ? '说对了！这就是这类题最要紧的一步。＋1 金币' : `这类题最容易错在「${rec.askKey}」，你这次做对了，下次也盯住它。`, fin: rec.fin }
     }
     if (s.away) {
-      if (b.kind === 'greet') { s.greet = date; return { msg: '小狗出门歇一歇了，正等你接它回家。可以先做题攒金币。' } }
-      if (['quiet', 'food', 'soap', 'toy', 'pat', 'trip', 'hide', 'cup', 'event', 'learn', 'equip', 'ceremony'].includes(b.kind)) return { msg: '小狗出门歇一歇了，接它回家后再一起玩吧。' }
+      if (b.kind === 'greet') { s.greet = date; return { msg: '小狗出门旅行了，做完一张题卡它就回家。' } }
+      if (['quiet', 'food', 'soap', 'toy', 'pat', 'trip', 'hide', 'cup', 'event', 'learn', 'equip', 'ceremony'].includes(b.kind)) return { msg: '小狗出门旅行了，等它回家再一起玩吧。' }
     }
     if (b.kind === 'quiet' || (ctx.rest.sleeping && b.kind === 'pat')) {
       if (!s.hatched) return { msg: '小狗还在小窝里，先和它认识一下吧。' }
@@ -1521,6 +1603,24 @@ export function createApi(base, env) {
       const it = ctx.pack?.items.find(x => x.id === body.item)
       if (!it || !ctx.day?.groups.some(g => g.items.includes(it.id))) return json({ error: '这道题不在今天的任务里' }, 400)
       const rec = ctx.day.items[it.id] ||= {}, habit = checkHabit(it)
+      // 指一指：孩子在题干里点了一段，回答点得对不对、问句是哪一段；第一次就点对 +1 金币（每题一次）
+      if (body.point != null) {
+        const R = rec.checkReminder, a = askSeg(it), i = Number(body.point)
+        if (rec.fin || !R?.pick || !R.pick.some(x => x.i === i)) return json({ error: '这一题现在不用指一指。' }, 400)
+        const ok = i === a
+        R.point ||= { first: i, ok }
+        R.tries = (R.tries || 0) + 1
+        if (ok && R.point.ok && !R.paid) { R.paid = true; ctx.state.coins += 1; ctx.state.grow += 1; ctx.tag = '检查习惯' }
+        await save(ctx)
+        return json({ point: { ok, ask: ok ? it.segs[a].t : '', paid: ok && !!R.paid && R.tries === 1 }, reminder: R, view: view(ctx) })
+      }
+      const ms = Number(body.ms)
+      if (!rec.fin && !rec.rush && RUSH_FORMATS.includes(it.format) && Number.isFinite(ms) && ms > 0 && ms < rushMs(it) &&
+          !ctx.day.groups.some(g => ['sample'].includes(g.id) && g.items.includes(it.id))) {
+        rec.rush = { ms: Math.round(ms), shownAt: new Date(ctx.now).toISOString() }
+        await save(ctx)
+        return json({ reminder: { kind: 'rush', text: '这么快就选好了？再看一眼图和每个选项，确定了再交。' } })
+      }
       const quota = (await S.get(`check-day:${ctx.date}`)) || { ids: [] }, id = `${ctx.pack.week}:${it.id}`
       if (!rec.fin && !rec.checkReminder && habit && habitStreak(ctx, habit.kind) < 3 &&
           !ctx.day.groups.some(g => ['friday', 'sample', 'extra'].includes(g.id) && g.items.includes(it.id)) && (quota.ids.includes(id) || quota.ids.length < 2)) {
