@@ -916,7 +916,7 @@ function vQResult(g) {
     ${d.keywordPenalty ? `<p class="dim">核心关键词漏圈扣 ${d.keywordPenalty} 金币，本题实际少得 ${d.penaltyApplied} 金币，已计入上方奖励。</p>` : ''}
     <p class="dim">${d.ok ? [d.bonus ? '连续 5 题第一次就对，再加 5。' : '', d.l2 ? '用了 2 级帮忙，这题没有过程奖。' : d.pb ? `过程奖 ＋${d.pb} 已算在里面。` : '', d.patrol ? '今天没有急着答错的题，得到 1 个「巡逻」技能点。' : '', d.extra ? '加练的题金币减半。' : ''].join('') : (d.flash ? '太快啦，还没看清题。接下来几题我们慢慢来。' : (d.c ? `做对的部分给了 ${d.c} 金币，错的那一处看看正确做法。过两天它会换个样子再来。` : '这题没有做对的部分，所以没有金币。过两天它会换个样子再来。'))}</p>
     </details>${d.day ? `<div class="bubble plain">今天的任务做完了，${name()}已经陪你 ${d.day} 天。</div>` : ''}
-    ${d.grew ? `<div class="bubble plain">${name()}长大了，现在是${STAGES[d.grew].n}！${PLACES.find(p => p.st === d.grew) ? `${PLACES.find(p => p.st === d.grew).n}开放了，` : ''}回小屋看看。</div>` : ''}
+    ${d.grew ? `<div class="bubble plain">${name()}长大了，现在是${STAGES[d.grew].n}！回小屋看看。</div>` : ''}
     ${d.wish ? `<div class="bubble plain">这周来满啦！可以去找爸爸妈妈兑换心愿：${esc(d.wish)}。</div>` : ''}
     ${b ? `<div class="bubble plain">${b.pass ? `打败怪兽，闯关成功！${b.n} 题答对 ${b.okN} 题，再得 ${b.coins} 金币${b.story ? `，解锁了故事书第 ${b.story} 页` : b.card ? `。这一章的故事读完了，${name()}带回一张明信片` : ''}。` : `闯关 ${b.n} 题答对 ${b.okN} 题，这次差一点。${challengeRetry()}`}</div>` : ''}
     ${!d.ok && d.walk ? '<button class="btn alt" data-a="walk">跟着正确做法再做一遍<small>不计金币，亲手做对一次</small></button>' : ''}
@@ -1196,8 +1196,8 @@ const me = () => away() ? '<span class="me away-map">出走</span>' : `<span cla
 const openDate = p => p.finale ? SEASON.finale : STAGES[p.st].from || SEASON.start
 function placeCard(p, hintNext) {
   const open = placeOpen(p, stage(), D()), g = STAGES[p.st]
-  const lock = p.finale ? `${md(SEASON.finale)} 开放` : `陪满 ${g.days} 天（现在 ${Math.min(S().days, g.days)}）· ${md(g.from)} 以后`
-  const miss = !open && hintNext && !p.finale ? `<span class="hint">还差：${[S().days < g.days ? `再陪 ${g.days - S().days} 天` : '', D() < g.from ? `等到 ${md(g.from)}` : ''].filter(Boolean).join('，')}</span>` : ''
+  const lock = `${md(openDate(p))} 开放`
+  const miss = !open && hintNext && !p.finale ? `<span class="hint">还差：等到 ${md(g.from)}</span>` : ''
   return `<button class="place ${open ? '' : 'lock'}" data-a="${open ? 'place' : 'nope'}" data-v="${p.k}"><span class="th">${scene(p.k, { thumb: true })}</span><span class="t"><b>${p.n}</b><small>${open ? p.sub : lock}</small>${miss}${open ? `<span class="go">${p.k === 'home' ? '回小屋 ›' : '去看看 ›'}</span>` : ''}</span></button>`
 }
 function vMap() {

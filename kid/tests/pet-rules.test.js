@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createApi } from '../server/game.js'
-import { stageOf, SEASON, NEED_FLOOR } from '../../shared/contract.js'
+import { stageOf, SEASON, NEED_FLOOR, PLACES, placeOpen } from '../../shared/contract.js'
 
 const oral = (id, group = 'daily') => ({ id, tpl: id, group, format: 'oral', text: '4 + 3', answer: 7, price: 12, kp: '计算', err: '计算失误', level: '综合', bucket: '本周重点' })
 async function fixture(t, date = '2026-10-30', pack = null) {
@@ -133,14 +133,14 @@ test('无关词圈 3 处起只取消过程奖；2 处边界、基础奖励和漏
   }
 })
 
-test('两项归零才出走，找回费用 300 / 320 / 340 且幂等；出走中能做题赚钱和买东西', async t => {
+test('两项归零才出走，找回费用 150 / 170 / 190 且幂等；出走中能做题赚钱和买东西', async t => {
   const f = await fixture(t, '2026-10-29'); assert.equal(NEED_FLOOR, 0)
   Object.assign(f.state().needs, { full: 0, mood: 1, clean: 80 })
   assert.ok(!(await f.view()).state.away)
   Object.assign(f.state().needs, { full: 0, mood: 0, clean: 80 }); f.state().coins = 100
-  let v = await f.view(); assert.equal(v.state.away.cost, 300); assert.equal(v.state.away.count, 1); assert.equal(v.state.escapeCount, 1)
+  let v = await f.view(); assert.equal(v.state.away.cost, 150); assert.equal(v.state.away.count, 1); assert.equal(v.state.escapeCount, 1)
   assert.deepEqual((await f.view()).state.away, v.state.away)
-  const blocked = await f.call('/act', { kind: 'findPet' }); assert.equal(blocked.view.state.coins, 100); assert.equal(blocked.view.state.away.cost, 300)
+  const blocked = await f.call('/act', { kind: 'findPet' }); assert.equal(blocked.view.state.coins, 100); assert.equal(blocked.view.state.away.cost, 150)
   f.state().toy.ball = 4
   const bag = structuredClone(f.state().bag), needs = structuredClone(f.state().needs)
   for (const body of [{ kind: 'food', k: 'rice' }, { kind: 'soap' }, { kind: 'pat' }, { kind: 'toy', k: 'ball' }, { kind: 'trip', k: 'yard' }]) {
@@ -149,7 +149,7 @@ test('两项归零才出走，找回费用 300 / 320 / 340 且幂等；出走中
   const ordinary = (await f.view()).today.find(g => !g.friday).items[0]
   const earned = await f.answer(ordinary.id); assert.ok(earned.fin.c > 0); assert.ok(earned.view.state.away)
   const bought = await f.call('/act', { kind: 'buy', k: 'cookie' }); assert.equal(bought.view.state.bag.cookie, (bag.cookie || 0) + 1); assert.ok(bought.view.state.away)
-  for (const [count, cost] of [[1, 300], [2, 320], [3, 340]]) {
+  for (const [count, cost] of [[1, 150], [2, 170], [3, 190]]) {
     if (count > 1) Object.assign(f.state().needs, { full: 0, mood: 0, clean: 20 })
     f.state().coins = cost + 7; v = await f.view(); assert.equal(v.state.away.count, count); assert.equal(v.state.away.cost, cost)
     const found = await f.call('/act', { kind: 'findPet' }); assert.equal(found.view.state.coins, 7); assert.ok(!found.view.state.away); assert.equal(found.view.state.escapeCount, count)
@@ -159,7 +159,7 @@ test('两项归零才出走，找回费用 300 / 320 / 340 且幂等；出走中
   f.state().season = '旧学期'
   const nextSeason = await f.view(); assert.equal(nextSeason.state.escapeCount, 3); assert.equal(nextSeason.state.hatched, false); assert.ok(!nextSeason.state.away)
   f.state().hatched = true; f.state().coins = 400; Object.assign(f.state().needs, { full: 0, clean: 0, mood: 60 })
-  assert.equal((await f.view()).state.away.cost, 360)
+  assert.equal((await f.view()).state.away.cost, 210)
 })
 
 test('自然衰减最低到 0；未孵化不出走，长期闲置后首题醒来仍能留在小屋', async t => {
@@ -171,4 +171,22 @@ test('自然衰减最低到 0；未孵化不出走，长期闲置后首题醒来
   const id = before.today.find(x => !x.friday).items[0].id
   const wake = await g.answer(id); assert.equal(wake.view.state.hatched, true); assert.ok(!wake.view.state.away)
   assert.ok(!(await g.view()).state.away); assert.equal(g.state().escapeCount, 0)
+})
+
+test('旧存档里出走时记的 300 金币，按新价 150 找回', async t => {
+  const f = await fixture(t, '2026-10-29')
+  Object.assign(f.state(), { away: { at: '2026-10-28', count: 1, cost: 300 }, escapeCount: 1, coins: 160 })
+  assert.equal((await f.view()).state.away.cost, 150)
+  const found = await f.call('/act', { kind: 'findPet' }); assert.ok(!found.view.state.away); assert.equal(found.view.state.coins, 10)
+})
+
+test('新场景到了开放日期就开放，不要求陪满天数；还没醒来的小狗哪里都不去', async t => {
+  const at = k => PLACES.find(p => p.k === k)
+  assert.equal(placeOpen(at('yard'), 1, '2026-10-24'), true)
+  assert.equal(placeOpen(at('park'), 1, '2026-11-21'), true)
+  assert.equal(placeOpen(at('park'), 1, '2026-11-20'), false)
+  assert.equal(placeOpen(at('snow'), 1, '2026-12-26'), true)
+  assert.equal(placeOpen(at('yard'), 0, '2026-12-10'), false)
+  const f = await fixture(t, '2026-11-25'); Object.assign(f.state(), { days: 1, coins: 500 })
+  const r = await f.call('/act', { kind: 'trip', k: 'park' }); assert.notEqual(r.msg, '这里还没开放。')
 })

@@ -139,7 +139,8 @@ export const PLACES = [
   { k: 'snow', n: '雪山', st: 4, trip: 30, sub: '冬天的雪地和松树', finds: ['一个圆滚滚的雪球', '一串小鸟脚印', '一颗冻住的松果'] },
   { k: 'hall', n: '毕业礼堂', finale: true, sub: '1 月 20 日开放，周五 1/22 毕业典礼' },
 ]
-export const placeOpen = (p, st, date) => p.finale ? date >= SEASON.finale : st >= p.st
+/** 场景开放：小狗醒来以后，到了这个场景的开放日期就开放，不再要求陪满多少天（2026-12-10 家长要求）；毕业礼堂按日期 */
+export const placeOpen = (p, st, date) => p.finale ? date >= SEASON.finale : st >= 1 && date >= (STAGES[p.st].from || SEASON.start)
 export const TRIP_MOOD = 20
 export const JAR = { goal: 1500, step: 100, sig: 10 }              // 储蓄罐「毕业旅行基金」，10 枚可兑换 1 个签名（只显示，不取出）
 // 明信片：每个地方 4 张；地点与索引对应独立旅行插画，v 保留兼容。

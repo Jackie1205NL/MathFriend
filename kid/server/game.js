@@ -57,10 +57,12 @@ const add = (s, k, v) => { s.needs[k] = Math.min(100, s.needs[k] + v) }
 /** 日记：记一件值得留下的事 */
 const mark = (s, date, t, extra = {}) => { s.album.push({ at: date, t, st: stageOf(s, date), ...extra }); if (s.album.length > 200) s.album.shift() }
 /** 两项需求真的到 0 才出走；away 留在存档里，反复打开不会重复计次。 */
+const awayCost = count => 150 + 20 * (count - 1)      // 找回金币：首次 150，以后每次多 20（2026-12-10 从 300 降下来）
 function checkAway(s, date) {
+  if (s.away) s.away.cost = Math.min(Number(s.away.cost) || Infinity, awayCost(Math.max(1, Number(s.away.count) || 1)))   // 旧存档里出走时记的 300 也按新价算
   if (!s.hatched || s.away || Object.keys(DECAY).filter(k => s.needs[k] <= 0).length < 2) return
   const count = s.escapeCount = Math.max(0, Math.floor(Number(s.escapeCount) || 0)) + 1
-  s.away = { at: date, count, cost: 300 + 20 * (count - 1) }
+  s.away = { at: date, count, cost: awayCost(count) }
   s.hide = null
   mark(s, date, '小狗出门找个安静的地方歇一歇，等着你接它回家')
 }
@@ -69,7 +71,7 @@ function grow(s, date) {
   const st = stageOf(s, date), was = s.st || 0
   if (st <= was) return 0
   s.st = st
-  if (was >= 1) { const p = PLACES.find(x => x.st === st); mark(s, date, `长成${STAGES[st].n}了${p ? `，${p.n}开放了` : ''}`); return st }
+  if (was >= 1) { mark(s, date, `长成${STAGES[st].n}了`); return st }
   return 0
 }
 /** 换学期：旧宠物住进老朋友墙，小窝留给新朋友。金币清零（余额记进毕业礼物）。 */
