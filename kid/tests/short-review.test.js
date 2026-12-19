@@ -293,6 +293,15 @@ test('做对的应用题每天只问两道「最容易错在哪一步」，选�
   assert.equal(f.data.get(`log:${WEEK}`).find(r => r.item === 'a').explain, 1)
 })
 
+test('关底题做对了也不问「最容易错在哪一步」，也不说关键一步（开发记录第 25 节）', async t => {
+  const f = await fixture(t, ['a', 'z'].map(segWord))
+  const pack = f.data.get('pack'); pack.groups.push({ id: 'boss', name: '关底题', boss: true }); f.data.set('pack', pack)
+  const day = f.data.get(`day:${DATE}`); day.groups = [{ id: 'g', items: ['a'] }, { id: 'boss', items: ['z'] }]; f.data.set(`day:${DATE}`, day)
+  const z = await f.answer('z', wordSteps('盒'))
+  assert.equal(z.fin.ok, true); assert.equal(z.fin.ask, undefined); assert.equal(z.fin.key, undefined)
+  assert.ok((await f.answer('a', wordSteps('盒'))).fin.ask, '普通题照常问')
+})
+
 test('昨天首答错的题型，今天同模板的题提到最前面热身（最多两道，分段时换到第一段）', () => {
   const pack = { items: ['a1', 'a2', 'b1', 'b2', 'x', 'c'].map(id => ({ id, tpl: id[0] })), groups: [{ id: 'g1' }, { id: 'g2' }, { id: 'boss', boss: true }] }
   const log = [{ day: '2026-12-08', tpl: 'b', correct: false, try: 1 }, { day: '2026-12-09', tpl: 'a', correct: false, try: 1 }, { day: '2026-12-09', tpl: 'c', correct: true, try: 1 }]

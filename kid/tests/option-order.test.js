@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createApi } from '../server/game.js'
-import { buildPack } from '../../shared/contract.js'
+import { buildPack, exprSteps, toTokens } from '../../shared/contract.js'
 
 const DATE = '2026-10-24', WEEK = '2026-W43'
 const base = { group: 'g1', level: '综合', knowledge_point: 'EX.01', error_type: '策略缺失' }
@@ -80,4 +80,36 @@ test('分步应用题选了「先求什么」以后，页面不能把正确的�
   const heads = it.flow.filter(b => b.type === 'build').map(b => b.head)
   assert.equal(heads[0], '第一步')
   assert.ok(!JSON.stringify(it.flow.filter(b => b.type !== 'goal')).includes(right), '除了「先求什么」的选项，别处不能出现正确的第一步')
+})
+
+test('W51 爬楼梯：分步题某一步列式错（中间减出负数），最后得数碰巧填对也不算对', async t => {
+  const f = await fixture(t)
+  const pub = f.items.find(x => x.format === 'multistep'), it = f.data.get('pack').items.find(x => x.id === pub.id)
+  const [P1, P2] = it.parts, gi = pub.flow.findIndex(b => b.type === 'goal'), right = pub.flow[gi].opts.findIndex(o => it.goals.find(g => g.t === o).ok)
+  const steps = (e2, c2) => pub.flow.map((b, i) => b.type === 'circle' ? {} : b.type === 'goal' ? { i: right, t: pub.flow[gi].opts[right] }
+    : b.type === 'build' ? (it.stepOf[i] === 0 ? { expr: P1.tk, chips: P1.tk.map((x, j) => typeof x === 'number' ? P1.tk.slice(0, j).filter(y => typeof y === 'number').length : null) } : { expr: e2, chips: c2 })
+      : { v: it.stepOf[i] === 0 ? P1.v : it.answer, unit: it.unit })
+  // 正确做法照常判对
+  const good = await f.answer(pub, steps(P2.tk, P2.tk.map((x, j) => typeof x === 'number' ? P2.tk.slice(0, j).filter(y => typeof y === 'number').length : null)))
+  assert.equal(good.fin.ok, true, JSON.stringify(good.fin.items))
+  // 第二步拼成「上午 − 下午」：中间出负数，算式算不下去；答案照样写对 → 不能判对
+  const a = P2.tk[0], bad = await f.answer(pub, steps([a, '−', P1.v], [0, null, 1]))
+  assert.equal(bad.fin.ok, false)
+  const msg = bad.fin.items.filter(x => x.good === 'n').map(x => x.msg).join('；')
+  assert.match(msg, /不够减/)
+  assert.equal(f.data.get('log:' + WEEK).at(-1).correct, false)
+})
+
+test('应用题列式选错，后面答句碰巧写对正确答案也不算对', async t => {
+  const f = await fixture(t)
+  let n = 0
+  for (const pub of f.items.filter(x => x.format === 'plan')) {
+    const it = f.data.get('pack').items.find(x => x.id === pub.id), bi = pub.flow.findIndex(b => b.type === 'build'), gi = pub.flow.findIndex(b => b.type === 'goal'), ci = pub.flow.findIndex(b => b.type === 'chain')
+    const wrong = it.choices.findIndex(c => !c.ok && exprSteps(toTokens(c.t))?.length && c.v !== it.answer); if (wrong < 0) continue
+    // 递等式照选错的算式一行一行算对，答句却写了正确答案
+    const lines = exprSteps(toTokens(it.choices[wrong].t)).map(st => ({ k: st.k, v: st.v }))
+    const steps = pub.flow.map((b, i) => i === gi ? { i: pub.flow[gi].opts.findIndex(o => it.goals.find(g => g.t === o).ok) } : i === bi ? { i: wrong, t: pub.flow[bi].choices[wrong] } : i === ci ? { lines } : b.type === 'say' ? { v: it.answer, unit: it.unit } : {})
+    assert.equal((await f.answer(pub, steps)).fin.ok, false, it.id); n++
+  }
+  assert.ok(n >= 2, `只检查了 ${n} 道`)
 })

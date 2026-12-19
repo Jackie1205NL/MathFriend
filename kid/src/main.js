@@ -1,7 +1,7 @@
 // 孩子端页面：小屋、学期地图、今日任务、题型、本领、小卖部、纪念册。答案和金币都在后端（kid/server/game.js），这里只负责显示和把操作发过去。
 import './style.css'
 import { SKILLS, needsRest, petRest, wornAccessory, SKILL_COST, GOODS, STORY_PAGES, STAGES, SCARF_AT, SEASON, PLACES, POSTCARDS, JAR, TRICKS, POSE_MS, placeOpen, addDays, dayDiff,
-  SKILL_AT, SKILL_L2, STEP_NAME, circleRole, toTokens, showExpr, validExpr, stripParens, nextOp, canTap, calcOp, reduceAt, isOp, eventOf } from '../../shared/contract.js'
+  SKILL_AT, SKILL_L2, STEP_NAME, circleRole, toTokens, showExpr, validExpr, stripParens, nextOp, canTap, calcOp, reduceAt, isOp, eventOf, gapTicks, GAP_ITEMS } from '../../shared/contract.js'
 import { LINES } from './lines.js'
 import { STORY } from './story.js'
 import { itemArt, itemIcon, itemScene } from './pet-items.js'
@@ -438,7 +438,7 @@ const skips = () => { const k = ls.get('kid-skip', null); return k?.date === V.d
 const setSkip = ids => ls.set('kid-skip', { date: V.date, ids })
 const drafts = () => { const d = ls.get('kid-draft', null); return d?.date === V.date && d.all ? d.all : {} }
 // 已确认的步骤仍放 rec；正在编辑的值另存，清空也要记下来，不能被旧 rec 覆盖。
-const EDIT_KEYS = ['input', 'unit', 'pick', 'expr', 'zone', 'vals', 'units', 'cur', 'lines', 'op', 'cells', 'pos', 'mm', 'put', 'hold']
+const EDIT_KEYS = ['input', 'unit', 'pick', 'expr', 'zone', 'vals', 'units', 'cur', 'lines', 'op', 'cells', 'pos', 'mm', 'put', 'hold', 'sh']
 function keepEdit() {
   if (!Q || Q.demo || Q.fin || Q.catch || Q.pending) return
   const edit = Object.fromEntries(EDIT_KEYS.map(k => [k, Q[k]]))
@@ -450,7 +450,7 @@ function storeDraft(drop = false) {
   const all = drafts()
   if (drop || (Q.fin && Q.fin.review?.status !== 'pending')) delete all[Q.id]
   else if (Q.fin) all[Q.id] = { sig: sigOf(Q.flow), review: { id: Q.fin.review.id, value: Q.reviewValue || '', request: Q.reviewRequest || null } }
-  else all[Q.id] = { i: Q.i, rec: Q.rec, edits: Q.edits, sig: sigOf(Q.flow) }
+  else all[Q.id] = { i: Q.i, rec: Q.rec, edits: Q.edits, sig: sigOf(Q.flow), ms: Math.max(0, Date.now() - Q.t0) }     // ms：这题已经用了多久，跳过再回来接着算
   ls.set('kid-draft', { date: V.date, all })
 }
 /** 这一组下一道：先做没跳过的，都做完了再按跳过的先后回来做 */
@@ -503,7 +503,7 @@ function startDemo(k) {
 const step = () => Q.flow[Q.i]
 const lastStep = () => Q.i === Q.flow.length - 1
 const sayPet = (t, kind = '') => { Q.say = t; Q.sk = kind }
-const TIPS = { draw: '拖一拖红点，也可以用旁边的按钮一毫米一毫米地调。', choose: '想一想，再选。', bins: '先点一个数，再点它该放的那一栏。', fill: '算好了填进去。', first: '点一下你觉得要先算的那个符号。', clock: '点钟面边上的小圆点，时针就会指过去。', range: '先不急着算。估一估，得数大概在哪一段？', chain: '每一行先点你要先算的符号，再填得数。',
+const TIPS = { place: '先看清每隔多远、两头摆不摆，再在刻度上摆一摆。', share: '从百开始分，不够每盘 1 个就拆开。', draw: '拖一拖红点，也可以用旁边的按钮一毫米一毫米地调。', choose: '想一想，再选。', bins: '先点一个数，再点它该放的那一栏。', fill: '算好了填进去。', first: '点一下你觉得要先算的那个符号。', clock: '点钟面边上的小圆点，时针就会指过去。', range: '先不急着算。估一估，得数大概在哪一段？', chain: '每一行先点你要先算的符号，再填得数。',
   spot: '这是小狗做的题，有一步算错了。点出最先出错的那一行。', blanks: '点一个空再填数。每个空都要填。', circle: '先点题目问的是什么，再圈决定怎么算的地方，可以点好几处。', goal: '这道题一步算不出来。要先求出什么？', build: '点下面的数和符号，自己拼出算式。', say: '把答句写完整。' }
 const sigOf = flow => JSON.stringify(flow)
 function startQ(g, it) {
@@ -513,6 +513,8 @@ function startQ(g, it) {
   Q = { gid: g.id, id: it.id, flow: it.flow, i: 0, rec: [], edits: {}, t0: Date.now(), say: '', sk: '', menu: null, fire: null, fin: it.done || null, catch: null, cover: false, mood: '', guard: it.guard, caught: it.caught }
   const d = drafts()[it.id]       // 刷新页面前、或者跳过之前做到一半的，接着做（题库换过、选项顺序不一样了就不接）
   if (!it.done && d && d.sig === sigOf(it.flow) && d.i < it.flow.length) Object.assign(Q, { rec: d.rec || [], edits: d.edits || {}, i: d.i })
+  // 跳过或离开前已经用掉的时间接着算（W51：跳过再回来的题只记了第二次的用时）
+  if (!it.done && d && Number(d.ms) > 0) { Q.ms0 = Math.min(Number(d.ms), 600000); Q.t0 -= Q.ms0; Q.lastAct = Date.now() }
   if (it.circle) {
     const ci = it.flow.findIndex(b => b.type === 'circle')
     if (ci >= 0) { Q.rec[ci] = { sel: it.circle.sel, cfb: it.circle }; if (it.circle.readyAt > now().getTime()) Q.i = ci }
@@ -522,7 +524,7 @@ function startQ(g, it) {
   else setResult(Q, Q.fin)
   if (!Q.fin && S().slow > 0 && S().slowFrom !== it.id) {      // 「慢慢来」：先盖住 3 秒，剩几题由服务器记
     Q.cover = true
-    setTimeout(() => { if (Q?.id === it.id) { Q.cover = false; Q.t0 = Date.now(); render() } }, 3000)
+    setTimeout(() => { if (Q?.id === it.id) { Q.cover = false; Q.t0 = Date.now() - (Q.ms0 || 0); render() } }, 3000)
   }
   if (!Q.fin && it.redo) sayPet('昨天这类题错过一次，今天再来！先把题目读完。')
   page = 'q'
@@ -535,6 +537,8 @@ function enter() {
     vals: r.vals ? [...r.vals] : r.vs ? r.vs.map(String) : Array(b.blanks ? b.blanks.join('').split('□').length - 1 : b.type === 'check' ? (b.kind === 'mul' ? 4 : b.kind === 'back' ? 3 : 2) : b.cells || (b.rem ? 2 : 0)).fill(''), units: r.units ? [...r.units] : [], cur: 0, lines: null, op: null, fx: {},
     cells: r.cells ? (Array.isArray(r.cells) ? [...r.cells] : { ...r.cells }) : b.type === 'column' ? {} : (b.cats || []).map(() => '').concat(''), pos: 0 })
   Object.assign(Q, { mm: r.mm ?? (b.type === 'draw' ? b.from : null), put: r.put ? [...r.put] : b.type === 'bins' ? b.nums.map(() => -1) : [], hold: null })
+  if (b.type === 'place') Q.sel = new Set(r.at || [])
+  if (b.type === 'share') Q.sh = r.per ? { pile: { ...r.left }, per: { ...r.per }, brk: { ...(r.brk || { h: 0, t: 0 }) } } : shareStart(b.n)
   if (b.type === 'column' && b.op === '÷') { Q.seq = divSeq(b); Q.pos = Math.max(0, Q.seq.findIndex(k => Q.cells[k] == null)) }
   else if (b.type === 'column') { Q.seq = colSeq(b); Q.pos = Math.max(0, Q.seq.findIndex(k => k[0] === 'd' && Q.cells[k] == null)) }
   sayPet(TIPS[b.type] || '')
@@ -551,6 +555,7 @@ function enter() {
   }
 }
 const fi = type => Q.flow.findIndex(b => b.type === type)
+const shareStart = n => ({ pile: { h: Math.floor(n / 100), t: Math.floor(n / 10) % 10, o: n % 10 }, per: { h: 0, t: 0, o: 0 }, brk: { h: 0, t: 0 } })
 // 数字卡的值：统计表取孩子自己填的格子，分步题「第一步」卡取孩子上一步写的得数；没填就是 NaN，页面显示「？」
 const num = x => x === '' || x == null ? NaN : Number(x)
 const chipVal = (b, i) => b.stat ? num(Q.rec[0]?.cells?.[b.chips[i].cat]) : b.chips[i].from != null ? num(Q.rec[Q.flow.findIndex(x => x.type === 'say' && x.ms === b.chips[i].from)]?.v) : b.chips[i].v
@@ -717,11 +722,74 @@ function rulerSvg(cm, o = {}) {
   if (o.draw) { const a = X(o.draw.from), z = X(o.draw.mm); top = `<line class="rguide" x1="${a}" y1="40" x2="${a}" y2="76"/><line id="dg" class="rguide" x1="${z}" y1="40" x2="${z}" y2="76"/><line id="dline" class="rline" x1="${a}" y1="40" x2="${z}" y2="40"/><circle class="rstart" cx="${a}" cy="40" r="8"/><circle id="dh" class="rhandle" cx="${z}" cy="40" r="17"/>` }
   return `<svg class="rsvg" viewBox="0 0 ${RW} 140" ${o.draw ? 'data-ruler="1"' : ''} role="img" aria-label="一把尺子"><rect class="rbody" x="${RP - 12}" y="70" width="${RW - 2 * RP + 24}" height="64" rx="8"/>${ticks}${nums}${top}</svg>`
 }
-/** 题目上方的图：尺子上放着物体，或者一排要数的数 */
-const figure = f => f.kind === 'ruler' ? `<div class="card fig">${rulerSvg(f.cm, f)}</div>` : f.kind === 'nums' ? `<div class="card numfig">${f.nums.map(n => `<b>${esc(n)}</b>`).join('')}</div>` : ''
+// ---------- 间隔摆一摆、拆一拆分一分、两个钟面 ----------
+// 贴纸先用占位图（kid/public/stickers/*.svg）；家长用 Antigravity 生成的透明贴纸到了以后换成 .webp，只改这一行
+const stickerSrc = k => `/stickers/${k}.svg`
+/** 间隔图：line 一条路、bridge 一座桥、square 正方形四周、ring 一圈。at：摆了东西的刻度；live 时每个刻度都能点 */
+function gapSvg(f, at, live) {
+  const on = new Set(at || []), N = gapTicks(f), sq = f.shape === 'square', ring = f.shape === 'ring', W = sq || ring ? 440 : 680, H = sq || ring ? 420 : f.sides === 2 ? 290 : 250
+  let pts, size, deco = '', label = ''
+  if (sq || ring) {
+    const c = 210, r = 150
+    pts = Array.from({ length: N }, (_, k) => {
+      if (ring) { const t = k / N * 2 * Math.PI; return [W / 2 + r * Math.sin(t), c - r * Math.cos(t)] }
+      const side = Math.floor(k / f.n), u = (k % f.n) / f.n, L = W / 2 - r, T = c - r, R = W / 2 + r, B = c + r
+      return [[L + u * 2 * r, T], [R, T + u * 2 * r], [R - u * 2 * r, B], [L, B - u * 2 * r]][side]
+    })
+    size = Math.min(56, (ring ? 2 * Math.PI * r / N : 2 * r / f.n) * 0.85)
+    deco = ring ? `<circle class="gp-bed" cx="${W / 2}" cy="${c}" r="${r - 22}"/><circle class="gp-path" cx="${W / 2}" cy="${c}" r="${r}"/>` : `<rect class="gp-bed" x="${W / 2 - r + 22}" y="${c - r + 22}" width="${2 * r - 44}" height="${2 * r - 44}" rx="8"/><rect class="gp-path" x="${W / 2 - r}" y="${c - r}" width="${2 * r}" height="${2 * r}"/>`
+    label = ring ? `<text class="gp-t" x="${W / 2}" y="${c + 6}">一圈 ${esc(f.len)}</text>` : `<text class="gp-t" x="${W / 2}" y="${c - 4}">边长 ${esc(f.len)}</text><text class="gp-s" x="${W / 2}" y="${c + 26}">每隔 ${esc(f.every)}</text>`
+  } else {
+    const x0 = 44, x1 = W - 44, y = f.sides === 2 ? 170 : 130, step = (x1 - x0) / f.n
+    pts = Array.from({ length: N }, (_, k) => [x0 + k * step, y])
+    size = Math.min(60, step * 0.9)
+    const bridge = f.shape === 'bridge'
+    deco = (bridge ? `<rect class="gp-water" x="0" y="${y + 16}" width="${W}" height="${H - y - 16}"/><rect class="gp-deck" x="${x0 - 10}" y="${y}" width="${x1 - x0 + 20}" height="16" rx="4"/>` : `<rect class="gp-road" x="${x0 - 10}" y="${y}" width="${x1 - x0 + 20}" height="22" rx="6"/>`)
+      + (f.sides === 2 ? `<line class="gp-far" x1="${x0}" y1="34" x2="${x1}" y2="34"/><text class="gp-s" x="${W / 2}" y="26">另一侧也要${bridge ? '立' : '摆'}，这里先摆近的这一侧</text>` : '')
+      + `<path class="gp-dim" d="M${x0} ${y + 48}H${x1}M${x0} ${y + 40}v16M${x1} ${y + 40}v16"/><path class="gp-dim1" d="M${x0} ${y + 70}H${x0 + step}M${x0} ${y + 64}v12M${x0 + step} ${y + 64}v12"/>`
+    label = `<text class="gp-t" x="${W / 2}" y="${y + 46}">${bridge ? '桥长' : '全长'} ${esc(f.len)}</text><text class="gp-s" x="${x0 + Math.max(step / 2, 40)}" y="${y + 96}">${esc(f.every)}</text>`
+    // 桥上相邻两根都立好了，中间连上石栏
+    if (bridge) for (let k = 0; k < f.n; k++) if (on.has(k) && on.has(k + 1)) deco += `<image href="${stickerSrc('rail')}" x="${pts[k][0]}" y="${y - size * 0.45}" width="${step}" height="${size * 0.45}" preserveAspectRatio="none"/>`
+  }
+  const spots = pts.map(([x, y], k) => {
+    const pic = on.has(k) ? `<image href="${stickerSrc(f.item)}" x="${x - size / 2}" y="${(sq || ring) ? y - size / 2 : y - size}" width="${size}" height="${size}"/>` : `<circle class="gp-tick" cx="${x}" cy="${y}" r="7"/>`
+    const hit = live ? `<rect class="gp-hit" x="${x - Math.max(size, 34) / 2}" y="${y - (sq || ring ? 34 : 74)}" width="${Math.max(size, 34)}" height="${sq || ring ? 68 : 100}" data-a="spot" data-v="${k}"/>` : ''
+    return pic + hit
+  }).join('')
+  return `<svg class="gsvg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(GAP_ITEMS[f.item]?.n || '')}摆放图">${deco}${label}${spots}</svg>`
+}
+/** 钟面（只看）：h 时 m 分，时针跟着分钟走 */
+function clockFace(h, m, title) {
+  const p = (a, r) => [+(100 + r * Math.sin(a * Math.PI / 180)).toFixed(1), +(100 - r * Math.cos(a * Math.PI / 180)).toFixed(1)]
+  const nums = Array.from({ length: 12 }, (_, i) => { const [x, y] = p((i + 1) * 30, 74); return `<text x="${x}" y="${y}">${i + 1}</text>` }).join('')
+  const ticks = Array.from({ length: 60 }, (_, i) => { const [a, b] = p(i * 6, 94), [c, d] = p(i * 6, i % 5 ? 89 : 84); return `<line class="${i % 5 ? 'mt' : 'ht'}" x1="${a}" y1="${b}" x2="${c}" y2="${d}"/>` }).join('')
+  const [hx, hy] = p((h % 12 + m / 60) * 30, 46), [mx, my] = p(m * 6, 72)
+  return `<figure class="cface"><svg class="clock ro" viewBox="0 0 200 200" role="img" aria-label="${esc(title)}的钟面"><circle class="face" cx="100" cy="100" r="97"/>${ticks}${nums}<line class="hh" x1="100" y1="100" x2="${hx}" y2="${hy}"/><line class="mh" x1="100" y1="100" x2="${mx}" y2="${my}"/><circle cx="100" cy="100" r="4"/></svg><figcaption>${esc(title)}</figcaption></figure>`
+}
+/** 小方块：百（10×10 的板）、十（一根长条）、一（一个小块） */
+const blk = (p, n, cls = '') => n > 0 ? `<span class="blks ${cls}">${Array.from({ length: n }, () => `<i class="blk-${p}"></i>`).join('')}</span>` : ''
+const blkRow = x => `${blk('h', x.h)}${blk('t', x.t)}${blk('o', x.o)}` || '<span class="dim">空</span>'
+function sharePlates(k, per, small) { return `<div class="plates ${small ? 'small' : ''}">${Array.from({ length: k }, (_, j) => `<div class="plate"><small>第 ${j + 1} 盘</small><div>${blkRow(per)}</div></div>`).join('')}</div>` }
+/** 题目上方的图：尺子上放着物体，或者一排要数的数，或者摆好的间隔图、分好的盘子、两个钟面 */
+const figure = f => f.kind === 'ruler' ? `<div class="card fig">${rulerSvg(f.cm, f)}</div>` : f.kind === 'nums' ? `<div class="card numfig">${f.nums.map(n => `<b>${esc(n)}</b>`).join('')}</div>`
+  : f.kind === 'gap' ? `<div class="card fig">${gapSvg(f, Q.rec[fi('place')]?.at, false)}</div>`
+  : f.kind === 'blocks' ? (r => r ? `<div class="card share">${sharePlates(f.k, r.per, true)}${(r.left.h || r.left.t || r.left.o) ? `<p class="dim">剩下：${blkRow(r.left)}</p>` : ''}</div>` : '')(Q.rec[fi('share')])
+  : f.kind === 'clocks' ? `<div class="card clocks">${clockFace(f.a.h, f.a.m, f.labels[0])}<span class="carrow">→</span>${clockFace(f.b.h, f.b.m, f.labels[1])}</div>` : ''
 const optLabel = o => `${o.svg ? `<span class="osvg">${o.svg}</span>` : ''}${o.t ? esc(o.t) : ''}`
 function vStep() {
   const it = curItem(), b = step(), go = lastStep() ? '交卷' : '下一步'
+  if (b.type === 'place') {
+    const f = b.fig, q = GAP_ITEMS[f.item]?.q || '个'
+    return `${qText()}<div class="card fig">${gapSvg(f, [...Q.sel], true)}</div><p class="dim">点刻度摆上${esc(GAP_ITEMS[f.item]?.n || '')}，再点一下拿掉。${f.sides === 2 ? '先摆近的这一侧。' : ''}已经摆了 ${Q.sel.size} ${q}。</p><button class="btn" data-a="stepgo" ${Q.sel.size ? '' : 'disabled'}>摆好了，${go === '交卷' ? '交卷' : '去填空'}</button>`
+  }
+  if (b.type === 'share') {
+    const S = Q.sh, P = { h: '百', t: '十', o: '一' }, done = !S.pile.h && !S.pile.t && S.pile.o < b.k
+    const ctl = p => S.pile[p] ? `<div class="sh-row"><div class="sh-pile">${blk(p, S.pile[p], 'big')}<b>${S.pile[p]} 个${P[p]}</b></div><div class="sh-btns"><button data-a="deal" data-v="${p}">每盘分 1 个${P[p]}</button>${p !== 'o' ? `<button data-a="brk" data-v="${p}">拆开 1 个${P[p]}</button>` : ''}</div></div>` : ''
+    return `${qText()}<div class="card share"><p class="dim">还没分的：</p>${['h', 't', 'o'].map(ctl).join('') || '<p>都分完了。</p>'}</div>
+      <div class="card share">${sharePlates(b.k, S.per)}</div>
+      <p class="dim">从百开始分：够每盘 1 个就分；不够了，就把它拆开（1 个百拆成 10 个十，1 个十拆成 10 个一）接着分。<button class="link" data-a="sreset">重来</button></p>
+      <button class="btn" data-a="stepgo" ${S.per.h || S.per.t || S.per.o ? '' : 'disabled'}>${done ? '分好了' : '先这样'}，${go === '交卷' ? '交卷' : '去填空'}</button>`
+  }
   if (b.type === 'draw') return `${qText()}<div class="card fig">${rulerSvg(b.cm, { draw: { from: b.from, mm: Q.mm } })}<div class="mmbtns"><button data-a="mm" data-v="-10">« 1 厘米</button><button data-a="mm" data-v="-1">‹ 1 毫米</button><button data-a="mm" data-v="1">1 毫米 ›</button><button data-a="mm" data-v="10">1 厘米 »</button></div></div><p class="dim">拖一拖红点，或者用按钮一点一点调，调到你要画到的刻度。</p><button class="btn" data-a="stepgo" ${Q.mm > b.from ? '' : 'disabled'}>${go}</button>`
   if (b.type === 'choose') {
     const pic = b.svg ? `<div class="card fig">${b.svg}</div>` : '', hasSvgOpt = b.opts.some(o => o.svg)
@@ -1064,6 +1132,8 @@ const QA = {
     if (b.type === 'draw') { if (!(Q.mm > b.from)) return sayPet('先把红点拖到你要画到的刻度上。'); save({ mm: Q.mm }); return next() }
     if (b.type === 'choose') { if (!Q.sel.size) return sayPet('至少要选一个。'); save({ sel: [...Q.sel] }); return next() }
     if (b.type === 'bins') { const left = Q.put.filter(x => x < 0).length; if (left && V.tuning.blank_hint) return sayPet(`还有 ${left} 个数没放进栏里，放完再交卷。`); save({ put: [...Q.put] }); return next() }
+    if (b.type === 'place') { if (!Q.sel.size) return sayPet('先在刻度上摆一摆。'); save({ at: [...Q.sel].sort((x, y) => x - y) }); return next() }
+    if (b.type === 'share') { const S = Q.sh; if (!S.per.h && !S.per.t && !S.per.o) return sayPet('先分一分。'); if (S.pile.h || S.pile.t || S.pile.o >= b.k) { if (!Q.shWarn) { Q.shWarn = true; return sayPet('还没分完哦。不够每盘 1 个的，拆开再分。真的分好了就再点一次。') } } save({ per: { ...S.per }, left: { ...S.pile }, brk: { ...S.brk } }); return next() }
     if (b.type === 'blanks') { const empty = Q.vals.filter(v => v === '').length; if (empty && V.tuning.blank_hint) return sayPet(`还有 ${empty} 个空没填，填完再交卷。`); save({ vals: Q.vals }); return next() }
     if (b.type === 'circle') {
       if (Q.rec[Q.i]?.cfb || Q.demo) { if (!Q.rec[Q.i]?.cfb) save({ sel: [...Q.sel] }); return next() }
@@ -1098,6 +1168,21 @@ const QA = {
   pickgo(i, el) { if (Q.fin || Q.catch) return; const t = el?.textContent?.trim(); save({ i: +i, ...(t ? { t: t.slice(0, 80) } : {}) }); return next() },
   zone(z) { Q.zone = +z },
   blank(i) { Q.cur = +i },
+  spot(k) { if (Q.fin || Q.catch) return; k = +k; Q.sel.has(k) ? Q.sel.delete(k) : Q.sel.add(k) },
+  deal(p) {
+    if (Q.fin || Q.catch) return
+    const S = Q.sh, k = step().k, P = { h: '百', t: '十', o: '一' }, lower = { h: '十', t: '一' }[p]
+    if (S.pile[p] < k) return sayPet(p === 'o' ? `只剩 ${S.pile.o} 个一，不够每盘再分 1 个了，这就是余数。` : `${S.pile[p]} 个${P[p]}不够每盘分 1 个。把 1 个${P[p]}拆开，变成 10 个${lower}，再接着分。`)
+    S.pile[p] -= k; S.per[p]++; Q.shWarn = false
+  },
+  brk(p) {
+    if (Q.fin || Q.catch) return
+    const S = Q.sh, lower = { h: 't', t: 'o' }[p]
+    if (!S.pile[p]) return
+    S.pile[p]--; S.pile[lower] += 10; S.brk[p]++; Q.shWarn = false
+    sayPet(`拆开了：1 个${p === 'h' ? '百' : '十'}变成 10 个${p === 'h' ? '十' : '一'}。`)
+  },
+  sreset() { if (Q.fin || Q.catch) return; Q.sh = shareStart(step().n) },
   seg(i) {
     i = +i; if (greyed(i)) return
     const a = Q.demo ? -1 : curItem()?.qseg ?? -1
@@ -1519,7 +1604,24 @@ const onAct = e => {
   const r = A[t.dataset.a]?.(t.dataset.v, t)
   if (!(r instanceof Promise)) { render(); if (restore) document.querySelector(`${selector}[tabindex],button${selector}`)?.focus({ preventScroll: true }) }
 }
-document.addEventListener('click', onAct)
+// 触屏轻点：手指抬起就按点按处理，紧跟着的那次 click 不再重复执行。
+// W51 日志（Windows 触屏 1280×649）：圈词 20 次 pointerup 都落在词上，浏览器只发了 2 次 click，其余点了没反应。
+let touchDown = null, touchDone = 0
+const tapKey = el => el ? `${el.dataset.a}|${el.dataset.v ?? ''}` : ''
+document.addEventListener('pointerdown', e => {
+  const t = e.target.closest?.('[data-a]')
+  touchDown = page === 'q' && e.pointerType !== 'mouse' && e.isPrimary && t && !t.matches('input,textarea,select') ? { key: tapKey(t), x: e.clientX, y: e.clientY, at: Date.now() } : null
+}, true)
+document.addEventListener('pointercancel', () => { touchDown = null }, true)
+document.addEventListener('pointerup', e => {
+  const d = touchDown; touchDown = null
+  if (!d || page !== 'q') return
+  const t = e.target.closest?.('[data-a]')
+  if (tapKey(t) !== d.key || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 40 || Date.now() - d.at > 1200) return
+  touchDone = Date.now()
+  onAct({ target: e.target, detail: 1 })
+})
+document.addEventListener('click', e => { if (touchDone && Date.now() - touchDone < 800) { touchDone = 0; return } touchDone = 0; onAct(e) })
 document.addEventListener('pointerdown', () => { if (page === 'q' && Q) Q.lastAct = Date.now() }, true)
 // 卡住提醒：题目页 45 秒没有任何点按，小狗轻轻提醒一次（每题一次）
 const IDLE_MS = 45000

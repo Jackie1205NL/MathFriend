@@ -7,10 +7,10 @@ import { buildMotion, MOTION_KINDS } from './motion.js'
 export const PACK_VERSION = 1
 // 家长端和孩子端交换的两种文件（见 rules.md 第 10 节）：题库包由家长端导出、管理员在孩子端导入；答题记录由管理员导出、家长端读入
 export const PACK_FORMAT = 'shuban-kid-pack', LOG_FORMAT = 'shuban-kid-log'
-export const FORMATS = ['oral', 'first', 'clock', 'estimate', 'steps', 'fix', 'multi', 'word', 'plan', 'stat', 'data', 'column', 'multistep', 'draw', 'choice', 'bins']   // 孩子端遇到不认识的题型会跳过
-export const FORMAT_NAME = { oral: '口算闪答', first: '先算哪一步', clock: '拨钟面', estimate: '先估后算', steps: '递等式分步', fix: '小老师改错', multi: '多空题交卷', word: '应用题三步', plan: '挑战题', stat: '统计表', data: '整理数据', column: '竖式', multistep: '分步应用题', draw: '画线段', choice: '看图选一选', bins: '分段分类' }
-export const BASE = { oral: 1, first: 2, clock: 4, estimate: 4, steps: 6, fix: 6, multi: 6, word: 12, plan: 25, stat: 14, data: 6, column: 5, multistep: 25, draw: 6, choice: 4, bins: 8 }   // 题越长，每分钟赚得略多
-export const MIN_SECONDS = { oral: 2, first: 3, clock: 4, estimate: 3, steps: 4, fix: 5, multi: 8, word: 8, plan: 10, stat: 20, data: 8, column: 8, multistep: 15, draw: 4, choice: 3, bins: 6 }   // 比这还快又答错，算「急着答错」
+export const FORMATS = ['oral', 'first', 'clock', 'estimate', 'steps', 'fix', 'multi', 'word', 'plan', 'stat', 'data', 'column', 'multistep', 'draw', 'choice', 'bins', 'gap', 'split', 'elapsed']   // 孩子端遇到不认识的题型会跳过
+export const FORMAT_NAME = { oral: '口算闪答', first: '先算哪一步', clock: '拨钟面', estimate: '先估后算', steps: '递等式分步', fix: '小老师改错', multi: '多空题交卷', word: '应用题三步', plan: '挑战题', stat: '统计表', data: '整理数据', column: '竖式', multistep: '分步应用题', draw: '画线段', choice: '看图选一选', bins: '分段分类', gap: '间隔摆一摆', split: '拆一拆分一分', elapsed: '两个钟面算经过时间' }
+export const BASE = { oral: 1, first: 2, clock: 4, estimate: 4, steps: 6, fix: 6, multi: 6, word: 12, plan: 25, stat: 14, data: 6, column: 5, multistep: 25, draw: 6, choice: 4, bins: 8, gap: 8, split: 8, elapsed: 6 }   // 题越长，每分钟赚得略多
+export const MIN_SECONDS = { oral: 2, first: 3, clock: 4, estimate: 3, steps: 4, fix: 5, multi: 8, word: 8, plan: 10, stat: 20, data: 8, column: 8, multistep: 15, draw: 4, choice: 3, bins: 6, gap: 10, split: 15, elapsed: 8 }   // 比这还快又答错，算「急着答错」
 export const HAS_PROCESS_BONUS = ['word', 'steps', 'estimate', 'multi', 'plan', 'column', 'multistep']   // 这些题型过程做全有 +2
 export const LEVELS = ['同构', '略变', '综合']
 // 难度阶梯：档位 0 / 1 / 2 时，抽题在三种难度上的比例
@@ -59,10 +59,10 @@ export const SKILL_USES = { 1: 3, 2: 1, 3: 1 }
 export const SKILL_AT = { 审题: ['circle', 'build', 'goal', 'pickcat', 'tapnum'], 概念不清: ['build', 'chain'], 计算失误: ['chain', 'say', 'fill', 'range', 'blanks', 'table', 'column', 'check'], 格式规范: ['say', 'tapnum'], 漏题: ['say', 'blanks', 'spot', 'table', 'tapnum', 'column', 'check'], 策略缺失: ['goal', 'build'] }
 export const SKILL_L2 = { 审题: ['circle'], 概念不清: ['chain'], 计算失误: ['chain', 'say', 'fill', 'table', 'column'], 格式规范: ['say'], 漏题: ['say', 'blanks', 'table', 'tapnum', 'column'], 策略缺失: ['goal'] }
 // 题型默认由哪些积木拼成；word / plan 的模板可以写 flow 改（只能从默认里删步骤，不能换顺序）
-export const FLOWS = { oral: ['fill'], first: ['first'], clock: ['clock'], estimate: ['range', 'fill'], steps: ['chain'], fix: ['spot', 'fill'], multi: ['blanks'], word: ['circle', 'build', 'chain', 'say'], plan: ['circle', 'goal', 'build', 'chain', 'say'], data: ['circle', 'tapnum'], column: ['column'], draw: ['draw'], choice: ['choose'], bins: ['bins'] }   // stat 的积木按小问由模板定；bins 的 count 模式在题上写 flow: ['blanks']
+export const FLOWS = { oral: ['fill'], first: ['first'], clock: ['clock'], estimate: ['range', 'fill'], steps: ['chain'], fix: ['spot', 'fill'], multi: ['blanks'], word: ['circle', 'build', 'chain', 'say'], plan: ['circle', 'goal', 'build', 'chain', 'say'], data: ['circle', 'tapnum'], column: ['column'], draw: ['draw'], choice: ['choose'], bins: ['bins'], gap: ['place', 'blanks'], split: ['share', 'blanks'], elapsed: ['blanks'] }   // stat 的积木按小问由模板定；bins 的 count 模式在题上写 flow: ['blanks']
 /** 一道题实际的积木：没有分段的旧题（比如以前生成的挑战题）跳过圈关键词 */
 export const flowOf = it => (it.flow || FLOWS[it.format]).filter(b => b !== 'circle' || it.segs)
-export const STEP_NAME = { fill: '填得数', first: '先算哪一步', clock: '拨时针', range: '估一估', chain: '一行一行算', spot: '找错行', blanks: '填空', circle: '圈关键词', goal: '先求什么', build: '列式', say: '写答句', table: '填统计表', pickcat: '选一类', tapnum: '找出来再数', column: '列竖式', check: '验算', draw: '画一画', choose: '选一选', bins: '分一分' }
+export const STEP_NAME = { fill: '填得数', first: '先算哪一步', clock: '拨时针', range: '估一估', chain: '一行一行算', spot: '找错行', blanks: '填空', circle: '圈关键词', goal: '先求什么', build: '列式', say: '写答句', table: '填统计表', pickcat: '选一类', tapnum: '找出来再数', column: '列竖式', check: '验算', draw: '画一画', choose: '选一选', bins: '分一分', place: '摆一摆', share: '拆一拆分一分' }
 export const GOODS = [
   { k: 'cookie', n: '骨头饼干', d: '饱食 ＋10', p: 10, kind: 'food', full: 10 },
   { k: 'rice', n: '鸡肉蔬菜饭', d: '饱食 ＋35', p: 40, kind: 'food', full: 35 },
@@ -240,6 +240,12 @@ export function evalExpr(expr) {
 const fill = (s, v) => String(s ?? '').replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] : m)
 export const pretty = s => String(s).replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−').replace(/\s*([+−×÷])\s*/g, ' $1 ').trim()
 const okAnswer = a => Number.isInteger(a) && a >= 0 && a < 100000
+/** 讲解里「49+2＝（49＋2） 人」：等号两边是同一个算式（模板想写算出来的数，却把式子又抄了一遍）。交换律「4×3＝3×4」不算 */
+const copiedEq = text => [...String(text).matchAll(/([\d\s+＋\-−×÷*/（）()]+)[=＝]([\d\s+＋\-−×÷*/（）()]+)/g)].some(m => {
+  const norm = x => x.replace(/＋/g, '+').replace(/[−-]/g, '−').replace(/[（）()\s]/g, '')
+  const l = norm(m[1]), r = norm(m[2])
+  return /\d[+−×÷*/]\d/.test(r) && l.endsWith(r)
+})
 
 // ---------- 算式：两端共用（页面生成递等式，后端判分） ----------
 // 算式写成记号数组：数是 number，符号是 '+' '−' '×' '÷' '(' ')'
@@ -479,6 +485,73 @@ export function packKeys(pack, { fix = false } = {}) {
   return { fixed, warned, byTpl }
 }
 
+// ---------- W51 新题型：间隔摆一摆、拆一拆分一分、两个钟面算经过时间 ----------
+// 间隔摆一摆的贴纸（页面上画在刻度上）：名字和量词。图片在 kid/public/stickers/，先用占位图，家长生成的贴纸到了再换
+export const GAP_ITEMS = { tree: { n: '小树', q: '棵' }, pillar: { n: '石柱', q: '根' }, pot: { n: '花盆', q: '盆' }, lamp: { n: '路灯', q: '盏' }, sign: { n: '标志牌', q: '块' }, flag: { n: '小彩旗', q: '面' } }
+/** 一侧有几个刻度：line / bridge 是 0～n，square 沿四边 4n 个（角是 0、n、2n、3n），ring 一圈 n 个 */
+export const gapTicks = f => f.shape === 'square' ? 4 * f.n : f.shape === 'ring' ? f.n : f.n + 1
+/** 一侧要摆的刻度：两头都摆 / 两头不摆 / 只摆起点那一头；围成一圈的全摆（首尾是同一个点） */
+export function gapSpots(f) {
+  const all = Array.from({ length: gapTicks(f) }, (_, i) => i)
+  if (f.shape === 'square' || f.shape === 'ring') return all
+  return f.ends === 'none' ? all.slice(1, -1) : f.ends === 'one' ? all.slice(0, -1) : all
+}
+/** 模板里自己写的空：和多空题一样 { t: '一侧 □ 根', e: '...' } */
+const ownBlanks = (bs, v) => {
+  const out = bs.map(b => ({ t: fill(b.t, v), a: Array.isArray(b.e) ? b.e.map(e => evalExpr(fill(e, v))) : evalExpr(fill(b.e, v)) }))
+  return out.every(b => [b.a].flat().every(okAnswer) && (b.t.match(/□/g) || []).length === [b.a].flat().length) ? out : null
+}
+function makeGap(G, v) {
+  const shape = ['line', 'bridge', 'square', 'ring'].includes(G.shape) ? G.shape : 'line', closed = shape === 'square' || shape === 'ring'
+  const len = evalExpr(fill(shape === 'square' ? G.side : G.len, v)), every = evalExpr(fill(G.every, v)), n = len / every
+  const [lo, hi] = { line: [2, 20], bridge: [2, 20], square: [1, 6], ring: [3, 24] }[shape]
+  if (!Number.isInteger(len) || !Number.isInteger(every) || every <= 0 || !Number.isInteger(n) || n < lo || n > hi) return `gap 的 ${shape === 'square' ? 'side（边长）' : 'len（全长）'} ÷ every（间隔）要是 ${lo}～${hi} 的整数`
+  const item = GAP_ITEMS[G.item] ? G.item : 'tree', q = GAP_ITEMS[item].q, unit = String(G.unit || '米')
+  const ends = closed ? 'loop' : ['both', 'none', 'one'].includes(G.ends) ? G.ends : 'both', sides = !closed && Number(G.sides) === 2 ? 2 : 1
+  const fig = { kind: 'gap', shape, n, ends, sides, item, len: `${len} ${unit}`, every: `${every} ${unit}` }
+  const per = gapSpots(fig).length, total = per * sides
+  const endSay = { both: `两头都摆，个数 = 间隔数 + 1 = ${per}`, none: `两头不摆，个数 = 间隔数 − 1 = ${per}`, one: `只摆一头，个数 = 间隔数 = ${per}`, loop: `围成一圈首尾相接，个数 = 间隔数 = ${per}` }[ends]
+  const near = shape === 'square' ? [4 * (n + 1), 4 * n + 1, 4 * (n - 1)] : [n - 1, n, n + 1]
+  const trapsPer = [...new Set(near)].filter(x => x !== per && x >= 0).map(a => ({ a, say: shape === 'square' && a === 4 * (n + 1) ? `四个角上的被算了两次。${endSay}` : endSay }))
+  const gapsAsk = G.ask_gaps === false ? [] : [{ t: shape === 'square' ? '一条边上有 □ 个间隔' : shape === 'ring' ? '一圈有 □ 个间隔' : '一共有 □ 个间隔', a: n, traps: [{ a: n + 1, say: `间隔数 = ${shape === 'square' ? '边长' : '全长'} ÷ 间隔 = ${len} ÷ ${every} = ${n}` }] }]
+  const blanks = sides === 2
+    ? [...gapsAsk, { t: `一侧摆 □ ${q}`, a: per, traps: trapsPer }, { t: `两侧一共摆 □ ${q}`, a: total, traps: [{ a: per, say: `只算了一侧，两侧要乘 2：${per} × 2 = ${total}` }, ...trapsPer.map(x => ({ a: x.a * 2, say: x.say }))].filter(x => x.a !== total) }]
+    : [...gapsAsk, { t: `一共摆 □ ${q}`, a: total, traps: trapsPer }]
+  return { fig, blanks, total, per }
+}
+/** 拆一拆分一分：从最高位分起，每一位能分就分，分不完（或不够分）的拆成下一位的 10 个，和下一位合起来再分 */
+export function splitRows(N, k) {
+  const P = ['一', '十', '百'], ds = String(N).split('').map(Number), top = ds.length - 1, blanks = []
+  let carry = 0, breaks = 0, lead = true
+  ds.forEach((d, j) => {
+    const pl = top - j, name = P[pl], cur = carry * 10 + d, per = Math.floor(cur / k)
+    if (carry) blanks.push({ t: `${lead ? `${carry} 个${P[pl + 1]}不够每盘分 1 个，拆开后` : `剩下的${P[pl + 1]}拆开，`}${d ? `和原来的 ${d} 个${name}合起来` : ''}是 □ 个${name}`, a: cur, traps: [{ a: d, say: `拆开的 ${carry} 个${P[pl + 1]}是 ${carry * 10} 个${name}，要和原来的 ${d} 个${name}合起来：${carry * 10} + ${d} = ${cur}` }, { a: carry + d, say: `1 个${P[pl + 1]}拆开是 10 个${name}，${carry} 个${P[pl + 1]}是 ${carry * 10} 个${name}，合起来是 ${cur} 个${name}` }].filter(x => x.a !== cur) })
+    if (per) { blanks.push({ t: `${carry ? '' : `${cur} 个${name}，`}每盘分 □ 个${name}${cur % k && pl ? `，还剩 □ 个${name}` : ''}`, a: cur % k && pl ? [per, cur % k] : per }); lead = false }
+    if (cur % k && pl) breaks++
+    carry = cur % k
+  })
+  const q = Math.floor(N / k), rem = N % k
+  blanks.push(rem ? { t: `${N} ÷ ${k} = □ …… □`, a: [q, rem] } : { t: `${N} ÷ ${k} = □`, a: q })
+  return { blanks, q, rem, breaks }
+}
+const hm = x => `${x.h}:${String(x.m).padStart(2, '0')}`
+function makeElapsed(t, v) {
+  const at = x => ({ h: evalExpr(fill(x?.h, v)), m: evalExpr(fill(x?.m ?? 0, v)) }), a = at(t.from), b = at(t.to)
+  if ([a, b].some(x => !Number.isInteger(x.h) || x.h < 1 || x.h > 12 || !Number.isInteger(x.m) || x.m < 0 || x.m > 55 || x.m % 5)) return 'from、to 要写 { h: 1～12, m: 0～55 且是 5 的倍数 }'
+  const d = (b.h % 12 * 60 + b.m - (a.h % 12 * 60 + a.m) + 720) % 720, H = Math.floor(d / 60), M = d % 60
+  if (!d) return '开始和结束是同一个时刻'
+  const labels = Array.isArray(t.labels) && t.labels.length === 2 ? t.labels.map(x => fill(x, v)) : ['开始', '结束'], ask = fill(t.ask, v) || (H ? '经过了 □ 小时 □ 分' : '经过了 □ 分')
+  const n = (ask.match(/□/g) || []).length
+  if (n !== 1 && n !== 2) return 'ask 里要有 1 个 □（经过了几分）或 2 个 □（几小时几分）'
+  const hand = x => x.m >= 30 ? [{ a: [x.h % 12 + 1, x.m], say: `分针过了 6，时针还没走到 ${x.h % 12 + 1}，要读 ${x.h} 时` }] : []
+  const borrow = b.m < a.m ? `${hm(b)} 的分不够减 ${a.m} 分，要从小时里借 1 小时（60 分）` : ''
+  const traps = n === 2
+    ? [...(borrow ? [{ a: [H + 1, a.m - b.m], say: borrow }, { a: [H + 1, M], say: `${borrow}，借了以后小时数要少 1` }] : []), { a: [H, M + 60], say: '分满 60 就是 1 小时' }].filter(x => x.a[1] < 60 || x.a[1] === M + 60)
+    : [...(borrow ? [{ a: (H + 1) * 60 + a.m - b.m, say: borrow }] : []), { a: H * 100 + M, say: `1 小时是 60 分，${H} 小时 ${M} 分是 ${d} 分` }]
+  const blanks = [...(t.read === false ? [] : [{ t: `${labels[0]}：□ 时 □ 分`, a: [a.h, a.m], traps: hand(a) }, { t: `${labels[1]}：□ 时 □ 分`, a: [b.h, b.m], traps: hand(b) }]), { t: ask, a: n === 2 ? [H, M] : d, traps: traps.filter(x => JSON.stringify(x.a) !== JSON.stringify(n === 2 ? [H, M] : d)) }]
+  return { fig: { kind: 'clocks', a, b, labels }, blanks, answer: n === 2 ? H : d, d }
+}
+
 /**
  * 把一个模板实例化成多道题。返回 { items, problems }，problems 是出不来题的原因（给 Claude 看着改模板）。
  * slots：[lo, hi] 两个整数是整数范围；其他数组是从里面挑一个；"=表达式" 是派生值（按书写顺序计算）。
@@ -523,6 +596,7 @@ export function instantiate(t, group, week, boost, n = t.count || 25) {
       // 先估后算：三个连在一起的范围由程序生成，正确范围的位置随机
       item.text = pretty(fill(t.text || t.expression, v)); item.answer = evalExpr(fill(t.expression, v))
       if (!okAnswer(item.answer)) { bad('答案不是万以内的非负整数'); continue }
+    if ([t.explain, t.hint].some(x => x && copiedEq(fill(x, v)))) { bad('讲解或提示里等号右边把左边的算式又抄了一遍，要写算出来的数（用派生槽）'); continue }
       const a = item.answer, step = a >= 1000 ? 1000 : a >= 100 ? 100 : 10, lo = Math.floor(a / step) * step
       const start = Math.max(0, lo - step * Math.floor(r() * 3))
       item.ranges = [0, 1, 2].map(i => ({ t: `${start + i * step} ～ ${start + (i + 1) * step - 1}`, ...(start + i * step === lo ? { ok: 1 } : {}) }))
@@ -691,6 +765,32 @@ export function instantiate(t, group, week, boost, n = t.count || 25) {
         item.blanks = bins.map((b, j) => ({ t: fill(t.ask || '{t}的有 □ 个', v).replace('{t}', b.t), a: binOf.filter(x => x === j).length }))
         item.answer = item.blanks[0].a
       } else Object.assign(item, { bins: bins.map(b => ({ t: b.t })), binOf, answer: n })
+    } else if (t.format === 'gap') {
+      // 间隔摆一摆：先在刻度上摆东西，再填间隔数和个数。总数由程序按形状算，模板自己写的空，最后一空必须对得上
+      const g = makeGap(t.gap || {}, v)
+      if (typeof g === 'string') { bad(g); continue }
+      item.text = fill(t.text, v); item.fig = g.fig
+      if (!item.text) { bad('gap 要写 text'); continue }
+      const own = t.blanks && ownBlanks(t.blanks, v)
+      if (own && [own.at(-1).a].flat().at(-1) !== g.total) { bad(`最后一空要是一共摆几个（${g.total}）`); continue }
+      item.blanks = own || g.blanks; item.answer = g.total
+    } else if (t.format === 'split') {
+      // 拆一拆分一分：百位方块、十位长条、一位小块平均分进 k 个盘子，分不完的拆开到下一位，再填每一步
+      const N = evalExpr(fill(t.split?.n, v)), k = evalExpr(fill(t.split?.k, v))
+      if (!Number.isInteger(N) || !Number.isInteger(k) || N < 10 || N > 999 || k < 2 || k > 9) { bad('split 要写 n（10～999 的整数）和 k（2～9）'); continue }
+      const S = splitRows(N, k)
+      if (S.rem && !t.rem) { bad('除不尽：要有余数的题写 rem: true'); continue }
+      if (!S.breaks) { bad('每一位都正好分完，用不上拆，换一组数'); continue }
+      item.text = fill(t.text, v) || `把 ${N} 平均分到 ${k} 个盘子里，每盘是多少？先拆一拆、分一分。`
+      item.fig = { kind: 'blocks', n: N, k }
+      const own = t.blanks && ownBlanks(t.blanks, v)
+      if (own && [own.at(-1).a].flat()[0] !== S.q) { bad(`最后一空要是商（${S.q}）`); continue }
+      item.blanks = own || S.blanks; item.answer = S.q
+    } else if (t.format === 'elapsed') {
+      // 两个钟面算经过时间：开始、结束两个钟面（分针 5 分一格），先读出两个时刻，再填经过了多久
+      const e = makeElapsed(t, v)
+      if (typeof e === 'string') { bad(e); continue }
+      Object.assign(item, { text: fill(t.text, v) || '看钟面，算一算经过了多长时间。', fig: e.fig, blanks: e.blanks, answer: e.answer })
     } else {
       // word：圈关键词开头；plan（挑战题）：先选「要先求什么」开头。后两步都是选算式、算和答
       if (t.format === 'plan') {
@@ -727,6 +827,7 @@ export function instantiate(t, group, week, boost, n = t.count || 25) {
       if (!(item.answers || [{ unit: t.unit }]).every(x => t.units?.includes(x.unit))) { bad('units 里没有正确单位'); continue }
     }
     if (!okAnswer(item.answer)) { bad('答案不是万以内的非负整数'); continue }
+    if ([t.explain, t.hint].some(x => x && copiedEq(fill(x, v)))) { bad('讲解或提示里等号右边把左边的算式又抄了一遍，要写算出来的数（用派生槽）'); continue }
     if (item.segs && t.why != null) item.why = fill(t.why, { ...v, ...(item.over != null ? { over: item.over } : {}) })
     // 精审模板保留人工核心/可选标注；只用于题库核查，不进入 publicItem。
     if (t.keyword_policy === 'curated') item.keyword_policy = 'curated'
@@ -807,7 +908,7 @@ export function publicItem(it, o = {}) {
   const p = { id: it.id, group: it.group, format: it.format, level: it.level, err: it.err, max: maxCoins(it) }
   if (it.segs) p.segs = it.segs.map(s => ({ t: s.t }))
   if (it.segs && flowOf(it).includes('circle')) { const a = askSeg(it); if (a >= 0) p.qseg = a }      // 先圈问句
-  if (['plan', 'clock', 'multi', 'multistep', 'draw', 'choice', 'bins'].includes(it.format)) p.text = it.text
+  if (['plan', 'clock', 'multi', 'multistep', 'draw', 'choice', 'bins', 'gap', 'split', 'elapsed'].includes(it.format)) p.text = it.text
   const tier = it.level === '同构' ? Math.min(1, o.tier ?? 1) : o.tier ?? 1
   if (it.format === 'stat') p.title = it.title
   p.flow = flowOf(it).map((type, j) => {
@@ -836,6 +937,8 @@ export function publicItem(it, o = {}) {
     if (type === 'spot') return { type, text: it.text, shown: it.shown }
     if (type === 'blanks') return { type, blanks: it.blanks.map(b => b.t), ...(it.fig ? { fig: it.fig } : {}) }
     if (type === 'draw') return { type, from: it.from, cm: it.cm }
+    if (type === 'place') return { type, fig: it.fig }
+    if (type === 'share') return { type, n: it.fig.n, k: it.fig.k }
     if (type === 'choose') return { type, mode: it.mode, opts: it.opts.map(o => ({ t: o.t, ...(o.svg ? { svg: o.svg } : {}) })), ...(it.stem ? { stem: it.stem } : {}), ...(it.svg ? { svg: it.svg } : {}) }
     if (type === 'bins') return { type, nums: it.nums, bins: it.bins.map(b => b.t) }
     if (type === 'circle') return { type }

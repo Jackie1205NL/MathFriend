@@ -2,7 +2,7 @@
 // 存储只要有 get(key) / set(key, value) 两个方法：线上是 Netlify Blobs（kid/functions/kid.mjs），本地开发是文件（kid/vite.config.js）。
 import { FORMATS, needsRest, petRest, bedtimeMinutes, MIN_SECONDS, SKILLS, SKILL_COST, GOODS, DECAY, NEED_FLOOR, PATS_PER_DAY, LEVELS, LEVEL_MIX, STORY_PAGES, BOSS_SIZE, BOSS_PASS, BOSS_COINS, BOSS_RATE, EXTRA_STEP, STAGES,
   SEASON, PLACES, POSTCARDS, POSTCARD_DAYS, JAR, TRIP_MOOD, EVENT_COINS, coinsFor, maxCoins, publicItem, stageOf, placeOpen, eventOf, cleanName, addDays, dayDiff,
-  SKILL_EVERY, SKILL_USES, SKILL_AT, SKILL_L2, FLOWS, STEP_NAME, flowOf, dailyOf, DAILY_TOTAL, packDays, checkPack, packKeys, circleRole, askSeg, LOG_FORMAT, toTokens, showExpr, validExpr, exprValue, exprSteps, sameNums, stripParens, nextOp, canTap, calcOp, reduceAt } from '../../shared/contract.js'
+  SKILL_EVERY, SKILL_USES, SKILL_AT, SKILL_L2, FLOWS, STEP_NAME, flowOf, dailyOf, DAILY_TOTAL, packDays, checkPack, packKeys, circleRole, askSeg, LOG_FORMAT, toTokens, showExpr, validExpr, exprValue, exprSteps, sameNums, stripParens, nextOp, canTap, calcOp, reduceAt, gapSpots, gapTicks, GAP_ITEMS } from '../../shared/contract.js'
 
 const DAY = 86400000
 const today = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(now)
@@ -602,6 +602,19 @@ export function createApi(base, env) {
     const digits = it.cells.filter(c => c.kind === 'digit'), part = digits.filter(c => num(got[`d${c.col}`]) === c.v).length / digits.length
     return { items, ok, part, habits: [...habits], given: digits.map(c => got[`d${c.col}`] ?? '_').reverse().join(''), kw: 0, chainOk: ok && carryOk }
   }
+  /** 算式在小学范围里算不下去时说清楚原因：中间不够减（出现负数）或除不尽 */
+  function unreasonable(t) {
+    if (!validExpr(t)) return ''
+    let u = stripParens(t)
+    while (u.length > 1) {
+      const k = nextOp(u); if (k < 0) return ''
+      const v = calcOp(u[k - 1], u[k], u[k + 1]), part = showExpr(u.slice(k - 1, k + 2))
+      if (Number.isInteger(v) && v < 0) return `${part} 不够减，算出来是负数，说明方法不对`
+      if (!Number.isInteger(v)) return `${part} 除不尽，说明方法不对`
+      u = reduceAt(u, k, v)
+    }
+    return ''
+  }
   /** 分步应用题：每一步列式和得数都照孩子自己上一步的得数往下走 */
   function judgeMulti(it, steps) {
     const items = [], habits = new Set(), add = (i, good, msg, cat = '') => items.push({ i, good, msg, cat }), flow = it.flow
@@ -625,14 +638,18 @@ export function createApi(base, env) {
         exprs[k] = exprValue(mine)
         const v = exprValue(truth)
         if (v === P.v && sameNums(truth, P.tk)) return add(i, 'y', `${tag}列式 ${showExpr(mine)}，方法对`)
+        if (v === P.v) return add(i, 'h', `${tag}列式 ${showExpr(mine)} 得数碰巧对了，但用到的数和题目对不上`, '审题')
+        // 方法不对：哪怕最后的得数碰巧写对，整题也不算对（W51 爬楼梯：中间减出负数，最后照样填对了答案）
+        ok = false
         const tp = it.traps?.find(x => x.value === v), part = (exprSteps(P.tk) || []).some(st => st.v === v) || (k && v === it.parts[k - 1].v)
-        add(i, 'n', `${tag}列式 ${showExpr(mine)}：${tp?.say || (part ? `这只算出了一部分，这一步要求的是${P.ask}` : `求${P.ask}，和这个算式对不上`)}`, tp?.error_type || (part ? '审题' : it.err))
+        add(i, 'n', `${tag}列式 ${showExpr(mine)}：${tp?.say || (part ? `这只算出了一部分，这一步要求的是${P.ask}` : unreasonable(truth) || `求${P.ask}，和这个算式对不上`)}`, tp?.error_type || (part ? '审题' : it.err))
       }
       if (type === 'say') {
         const v = a.v === '' || a.v == null ? null : Number(a.v), unit = a.unit || '', fin = exprs[k]
         own[k] = v; given.push(`${v ?? ''}${unit}`)
         if (v == null) { ok = false; return add(i, 'n', `${tag}得数没填`, '漏题') }
         if (fin != null && !Number.isNaN(fin) && v !== fin) { calcOk = false; add(i, 'n', `${tag}算式算出来是 ${fin}，你写了 ${v}`, '计算失误') }
+        else if (fin != null && Number.isNaN(fin)) ok = false      // 自己的算式算不下去（不够减、除不尽），得数不能算对
         if (!unit) { unitsOk = false; add(i, 'n', `${tag}得数后面忘写单位`, '格式规范') }
         else if (unit !== P.unit) { unitsOk = false; add(i, 'n', `${tag}单位写成了「${unit}」，这里是「${P.unit}」`, '格式规范') }
         else if (v === fin) add(i, 'y', `${tag}${k === it.parts.length - 1 ? it.ask : P.pre} ${v} ${unit}`)
@@ -700,9 +717,42 @@ export function createApi(base, env) {
             ok = false
             // 尺子没从 0 刻度开始量：把终点的读数当成了长度
             const hint = it.fig?.kind === 'ruler' && it.fig.from > 0 && got.length === 2 && got[0] * 10 + got[1] === it.fig.to ? '。尺子没有从 0 开始，要用终点的读数减去起点的读数' : ''
-            add(i, 'n', `${t}：应该是 ${want.join('、')}，你写了 ${got.join('、')}${hint}`, '计算失误')
+            const tp = (b.traps || []).find(x => JSON.stringify([x.a].flat()) === JSON.stringify(got))     // 新题型按常见错法给的提示
+            add(i, 'n', `${t}：应该是 ${want.join('、')}，你写了 ${got.join('、')}${hint}${tp ? '。' + tp.say : ''}`, tp ? it.err : '计算失误')
           }
         })
+      } else if (type === 'place') {
+        // 间隔摆一摆：一侧要摆的刻度和孩子点上的刻度一一对上才算对
+        const f = it.fig, want = gapSpots(f), total = gapTicks(f), q = GAP_ITEMS[f.item]?.q || '个'
+        const got = [...new Set((Array.isArray(a.at) ? a.at : []).map(Number).filter(k => Number.isInteger(k) && k >= 0 && k < total))].sort((p, r) => p - r)
+        given.push(`摆了 ${got.length} ${q}`)
+        const miss = want.filter(k => !got.includes(k)), extra = got.filter(k => !want.includes(k)), end = k => k === 0 || k === f.n
+        if (!miss.length && !extra.length) return add(i, 'y', `摆对了，${f.sides === 2 ? '一侧' : '一共'}摆 ${want.length} ${q}`)
+        ok = false
+        if (!got.length) return add(i, 'n', '还没摆', '漏题')
+        const msgs = []
+        if (f.shape === 'square' && miss.some(k => k % f.n === 0)) msgs.push('四个角上也要摆，一个角只摆一个（两条边共用）')
+        if (f.ends === 'both' && miss.some(end)) msgs.push('两头也要摆：起点和终点都有')
+        if (f.ends === 'none' && extra.some(end)) msgs.push('题目说两头不摆，起点和终点要空着')
+        if (f.ends === 'one' && extra.includes(f.n)) msgs.push('只摆起点那一头，终点不摆')
+        if (f.ends === 'one' && miss.includes(0)) msgs.push('起点那一头要摆')
+        const midMiss = miss.filter(k => !(f.shape === 'square' ? k % f.n === 0 : end(k)))
+        if (midMiss.length) msgs.push(`中间还有 ${midMiss.length} 个刻度没摆，每隔一段都要摆`)
+        add(i, 'n', msgs.join('；') || `应该摆 ${want.length} ${q}，你摆了 ${got.length} ${q}`, it.err)
+      } else if (type === 'share') {
+        // 拆一拆分一分：每盘分到的和剩下的，合起来要等于原数；分完时剩下的只能是不够每盘 1 个的一
+        const f = it.fig, k = f.k, nums = x => ['h', 't', 'o'].map(p => Math.max(0, Math.floor(Number(x?.[p]) || 0)))
+        const [ph, pt, po] = nums(a.per), [lh, lt, lo] = nums(a.left), val = ph * 100 + pt * 10 + po, rest = lh * 100 + lt * 10 + lo, q = Math.floor(f.n / k), r = f.n % k
+        given.push(`每盘 ${ph} 个百 ${pt} 个十 ${po} 个一，剩 ${rest}`)
+        if (val * k + rest !== f.n) { ok = false; return add(i, 'n', '还没分', '漏题') }
+        if (val === q && rest === r && !lh && !lt) {
+          if (ph === Math.floor(q / 100) && pt === Math.floor(q / 10) % 10 && po === q % 10) return add(i, 'y', `分完了，每盘 ${q}${r ? `，剩下 ${r} 个一不够再分` : ''}`)
+          return add(i, 'h', `每盘 ${q} 是对的。下次可以先整百整百地分，分不完的再拆开`, it.err)
+        }
+        ok = false
+        if (lh || lt) add(i, 'n', `还剩 ${[lh ? `${lh} 个百` : '', lt ? `${lt} 个十` : ''].filter(Boolean).join('、')}没分：不够每盘 1 个，就拆开接着分`, it.err)
+        else if (rest >= k) add(i, 'n', `还剩 ${rest} 个一，还够每盘再分`, '漏题')
+        else add(i, 'n', `每盘应该是 ${q}`, it.err)
       } else if (type === 'draw') {
         const e = a.mm == null || a.mm === '' ? NaN : Number(a.mm), cm = mm => `${Math.floor(mm / 10)} 厘米 ${mm % 10} 毫米`
         given.push(Number.isFinite(e) ? `画到 ${cm(e)}` : '没画')
@@ -755,13 +805,15 @@ export function createApi(base, env) {
         if (!expr) { ok = false; return add(i, 'n', '算式没写完整', '漏题') }
         if (it.remDiv) {   // 有余数的除法：算式本身算不出一个整数，看算式是不是同一个
           if (showExpr(expr) === showExpr(okT)) return add(i, 'y', `列式 ${showExpr(expr)}，方法对`)
-          const tp = it.traps?.find(x => x.value === v)
+          const tp = it.traps?.find(x => x.value === v); ok = false
           return add(i, 'n', `列式 ${showExpr(expr)}：${tp?.say || '和题目问的对不上'}`, tp?.error_type || it.err)
         }
         if (v === it.answer && sameNums(expr, okT)) return add(i, 'y', `列式 ${showExpr(expr)}，方法对`)
         if (v === it.answer) return add(i, 'h', `列式 ${showExpr(expr)} 得数碰巧对了，但用到的数和题目对不上`, '审题')
+        // 方法不对：后面的得数就算碰巧写对，整题也不算对
+        ok = false
         const tp = trap(v), part = (exprSteps(okT) || []).some(st => st.v === v)
-        add(i, 'n', `列式 ${showExpr(expr)}：${tp?.say || (part ? `这只算出了一部分（${v}），问题问的是「${(it.ask || '').replace(/^答：/, '')}……」，还差一步` : '和题目问的对不上')}`, tp?.error_type || (part ? '审题' : it.err))
+        add(i, 'n', `列式 ${showExpr(expr)}：${tp?.say || (part ? `这只算出了一部分（${v}），问题问的是「${(it.ask || '').replace(/^答：/, '')}……」，还差一步` : unreasonable(expr) || '和题目问的对不上')}`, tp?.error_type || (part ? '审题' : it.err))
       } else if (type === 'chain') {
         let t = stripParens(flow.includes('build') ? expr || [] : toTokens(it.text))
         const lines = Array.isArray(a.lines) ? a.lines : []
@@ -816,6 +868,14 @@ export function createApi(base, env) {
     if (['word', 'plan'].includes(it.format) && !flow.includes('say')) ok = false
     return { items, ok, habits: [...habits], given: given.filter(x => x != null && x !== '').join(' | '), kw, goalOk, chainOk, rangeOk, blankMiss, unitMiss }
   }
+  /** 经过时间画成一条时间线：先走到整时，再数整小时，最后数到结束的分 */
+  function timeline(a, b) {
+    const H = x => `${(Math.floor(x / 60) + 11) % 12 + 1}:00`, hm = x => `${x.h}:${String(x.m).padStart(2, '0')}`
+    const A = a.h % 12 * 60 + a.m, B = A + ((b.h % 12 * 60 + b.m - A + 720) % 720), up = Math.ceil(A / 60) * 60, down = Math.floor(B / 60) * 60, d = B - A
+    const total = `一共经过 ${Math.floor(d / 60) ? `${Math.floor(d / 60)} 小时 ` : ''}${d % 60 ? `${d % 60} 分` : ''}`.trim()
+    if (up > down) return [`${hm(a)} 到 ${hm(b)} 是 ${d} 分`]
+    return [...(A < up ? [`${hm(a)} 到 ${H(up)} 是 ${up - A} 分`] : []), ...(down > up ? [`${H(up)} 到 ${H(down)} 是 ${(down - up) / 60} 小时`] : []), ...(B > down ? [`${H(down)} 到 ${hm(b)} 是 ${B - down} 分`] : []), total]
+  }
   /** 正确做法，交卷后给孩子看 */
   function solution(it) {
     if (it.format === 'column' && it.op === '÷') return { explain: it.explain, lines: [`${it.text} = ${it.answer}${it.rem ? ` …… ${it.rem}` : ''}`, ...(it.div.zeroMid ? ['商的中间有一位不够除，要写 0'] : []), `验算：${it.answer} × ${it.b}${it.rem ? ` + ${it.rem}` : ''} = ${it.a}`] }
@@ -836,7 +896,14 @@ export function createApi(base, env) {
     if (it.format === 'first') lines.push(`先算 ${it.tokens[it.first]}`)
     if (it.format === 'clock') lines.push(`时针指在 ${it.minute ? `${Math.floor(it.answer / 2) || 12} 和 ${Math.floor(it.answer / 2) % 12 + 1} 的正中间` : `${Math.floor(it.answer / 2) || 12}`}`)
     if (it.fig?.kind === 'ruler') lines.push(`尺子上从 ${it.fig.from / 10} 厘米量到 ${it.fig.to / 10} 厘米，长度是 ${cm(it.fig.to - it.fig.from)}${it.fig.from ? '（终点的读数减起点的读数）' : ''}`)
-    if (it.format === 'multi' || it.format === 'bins') lines.push(...it.blanks.map(b => [b.a].flat().reduce((t, x) => t.replace('□', x), b.t)))
+    if (it.format === 'gap') {
+      const f = it.fig, per = gapSpots(f).length, q = GAP_ITEMS[f.item]?.q || '个'
+      lines.push(`间隔数：${f.len.split(' ')[0]} ÷ ${f.every.split(' ')[0]} = ${f.n} 个${f.shape === 'square' ? '（一条边）' : ''}`,
+        { both: `两头都摆：${f.n} + 1 = ${per} ${q}`, none: `两头不摆：${f.n} − 1 = ${per} ${q}`, one: `只摆一头：和间隔数一样，${per} ${q}`, loop: f.shape === 'square' ? `围成一圈，角上的两条边共用：${f.n} × 4 = ${per} ${q}` : `围成一圈，首尾相接：和间隔数一样，${per} ${q}` }[f.ends],
+        ...(f.sides === 2 ? [`两侧：${per} × 2 = ${per * 2} ${q}`] : []))
+    }
+    if (it.format === 'elapsed') lines.push(...timeline(it.fig.a, it.fig.b))
+    if (['multi', 'bins', 'split', 'elapsed'].includes(it.format)) lines.push(...it.blanks.map(b => [b.a].flat().reduce((t, x) => t.replace('□', x), b.t)))
     if (it.format === 'fix') lines.unshift(`最先错的是第 ${it.bad + 1} 行`)
     if (it.format === 'plan') lines.unshift(`先求：${it.goals.find(g => g.ok).t}`)
     if (it.rem != null) lines.splice(0, lines.length, `${it.text} = ${it.answer} …… ${it.rem}`, `验算：${it.answer} × ${it.div} + ${it.rem} = ${it.answer * it.div + it.rem}`)
@@ -856,7 +923,7 @@ export function createApi(base, env) {
     else if (it.format === 'multistep') it.parts.forEach((P, k) => out.push({ q: `第${'一二三四'[k]}步：${P.e} = □`, a: P.v, unit: P.unit, units: P.units }))
     else if (it.answers) it.answers.forEach((x, j) => out.push({ q: it.answers.reduce((t, y, m) => t.replace('□', m < j ? `${y.a} ${y.unit}` : m === j ? '\u0000' : '……'), it.ask).replace('\u0000', '□'), a: x.a, unit: x.unit, units: it.units }))
     else if (it.rem != null) out.push({ q: `${it.text} = □ …… ${it.rem}（先填商）`, a: it.answer }, { q: `${it.text} = ${it.answer} …… □`, a: it.rem })
-    else if (it.format === 'multi' || (it.format === 'bins' && it.blanks)) it.blanks.forEach(b => [b.a].flat().forEach((x, j) => out.push({ q: [b.a].flat().reduce((t, y, m) => t.replace('□', m === j ? '\u0001' : m < j ? y : '…'), b.t).replace('\u0001', '□'), a: x })))
+    else if (['multi', 'gap', 'split', 'elapsed'].includes(it.format) || (it.format === 'bins' && it.blanks)) it.blanks.forEach(b => [b.a].flat().forEach((x, j) => out.push({ q: [b.a].flat().reduce((t, y, m) => t.replace('□', m === j ? '\u0001' : m < j ? y : '…'), b.t).replace('\u0001', '□'), a: x })))
     else if (it.choices) { chainOf(toTokens(it.choices.find(c => c.ok).t)); out.push({ q: `${it.ask} □ ${it.tail || ''}`, a: it.answer, unit: it.unit, units: it.units }) }
     else if (['steps', 'oral', 'estimate', 'fix'].includes(it.format)) { const t = toTokens(it.text); if (exprSteps(t)?.length > 1) chainOf(t); else out.push({ q: `${it.text} = □`, a: it.answer }) }
     return out.length ? out : null
@@ -1141,7 +1208,9 @@ export function createApi(base, env) {
     if (rec.guard) { const U = s.uses?.[rec.guard]; if (U && U.w3 > 0) U.w3--; refund = SKILLS.find(x => x.k === rec.guard).n; rec.guard = null }
     rec.fin = { c, core, keywordPenalty, penaltyApplied, extraKeywords, processDenied, ok, part: ok ? 1 : Math.round(frac * 100) / 100, partsOk: J.partsOk || null, pb, bonus, points, point: points[0] || '', extra: !!extra, grew: 0, items: J.items, habits: J.habits, caught: rec.caught || null, help: rec.help || [], refund, l2: !!rec.l2, ...solution(it), walk: ok ? null : walk(it) }
     // 做对的应用题：每天抽 2 道先问「你觉得这类题最容易错在哪一步」，答完再揭晓；其余直接说出关键一步
-    const ks = ok && !boss && !ctx.day.groups.some(g => ['sample', 'extra'].includes(g.id) && g.items.includes(it.id)) ? keyStep(it) : null
+    // 关底题（题库里 boss 组）也不问：开发记录第 25 节约定「关底、样板、加练不问」，W50 发现关底题还在问
+    const bossIds = new Set((ctx.pack?.groups || []).filter(g => g.boss).map(g => g.id))
+    const ks = ok && !boss && !ctx.day.groups.some(g => (['sample', 'extra'].includes(g.id) || bossIds.has(g.id)) && g.items.includes(it.id)) ? keyStep(it) : null
     if (ks) {
       ctx.day.asks ||= []
       if (ctx.day.asks.length < 2 && !ctx.day.asks.includes(it.id)) { ctx.day.asks.push(it.id); rec.askKey = ks.key; rec.fin.ask = { q: '你觉得这类题最容易在哪一步出错？', opts: [...ks.opts].sort((a, b) => hash(it.id + a) - hash(it.id + b)) } }

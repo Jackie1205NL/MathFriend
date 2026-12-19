@@ -104,7 +104,7 @@ h3{font:400 22px var(--kid);margin:0}
 .q{font-size:24px;line-height:1.9;overflow-wrap:anywhere}
 .q.big{font:700 40px/1.6 var(--sans);text-align:center;letter-spacing:.04em}
 /* 圈关键词：没点的时候就是普通文字，不提前框出任何词；题干切成短词（关键词、干扰词都能点），点哪个词只圈哪个词 */
-.seg{display:inline-block;border:2px solid transparent;border-radius:10px;padding:0 1px;margin:2px 0;cursor:pointer;line-height:1.6}
+.seg{display:inline-block;border:2px solid transparent;border-radius:10px;padding:0 1px;margin:2px 0;cursor:pointer;line-height:1.6;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 .seg.on{border:2px solid #e8a33d;background:#ffe08a}
 .seg.flat{border-color:transparent;background:none;padding:0 1px;margin:0;cursor:default}.seg.flat.on{border-color:#e8a33d;background:#ffe08a}
 .seg.key{border:2px solid var(--leaf);background:var(--ok)}
@@ -639,3 +639,30 @@ table.dash tr.idle td{color:#a5ad9f}
 .card.rest img,.card.rest video,.card.rest picture{width:72px;height:72px;object-fit:contain}.card.rest>div{display:grid;gap:4px}.card.rest b{font-size:22px}.card.rest span{font-size:18px;color:#4d5a4a}
 .card.rest i{font-style:normal;font-weight:700;color:var(--leaf)}
 @media (max-width:560px){.card.rest{grid-template-columns:1fr}.card.rest img{display:none}}
+/* ---------- 间隔摆一摆、拆一拆分一分、两个钟面（W51 新题型） ---------- */
+.gsvg{display:block;width:100%;height:auto;max-height:340px;margin:0 auto;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.gsvg .gp-road{fill:#d9c7a6}.gsvg .gp-deck{fill:#b88b5a}.gsvg .gp-water{fill:#cfe8f7}
+.gsvg .gp-path{fill:none;stroke:#b9a27c;stroke-width:14}.gsvg .gp-bed{fill:#d8efcf}
+.gsvg .gp-far{stroke:#b88b5a;stroke-width:6;stroke-dasharray:10 8;opacity:.5}
+.gsvg .gp-dim,.gsvg .gp-dim1{fill:none;stroke:var(--dim);stroke-width:2}.gsvg .gp-dim1{stroke:var(--coin)}
+.gsvg .gp-t{font:700 30px var(--sans);fill:var(--ink);text-anchor:middle;paint-order:stroke;stroke:#fff;stroke-width:6px}
+.gsvg .gp-s{font:700 26px var(--sans);fill:var(--coin);text-anchor:middle;paint-order:stroke;stroke:#fff;stroke-width:5px}
+.gsvg .gp-tick{fill:#fff;stroke:var(--leaf);stroke-width:3;stroke-dasharray:4 3}
+.gsvg .gp-hit{fill:transparent;cursor:pointer}
+.share .sh-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:6px 0;border-bottom:1px dashed var(--line)}
+.share .sh-row:last-child{border-bottom:0}.share .sh-pile{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.share .sh-btns{display:flex;gap:8px;flex-wrap:wrap}.share .sh-btns button{min-height:48px;padding:6px 14px;border-radius:14px;border:2px solid var(--line);background:#fff;font:700 17px var(--sans);color:var(--ink)}
+.share .sh-btns button[data-a=brk]{border-color:var(--coin);color:#9a5200}
+.blks{display:inline-flex;flex-wrap:wrap;gap:3px;align-items:flex-end;vertical-align:middle;max-width:100%}
+.blk-h{display:inline-block;width:30px;height:30px;background-color:#f2b943;background-image:linear-gradient(rgba(0,0,0,.18) 1px,transparent 1px),linear-gradient(90deg,rgba(0,0,0,.18) 1px,transparent 1px);background-size:10% 10%;border:1px solid #b07a12;border-radius:2px}
+.blk-t{display:inline-block;width:7px;height:30px;background-color:#61accd;background-image:linear-gradient(rgba(0,0,0,.2) 1px,transparent 1px);background-size:100% 10%;border:1px solid #2f6f8c;border-radius:2px}
+.blk-o{display:inline-block;width:7px;height:7px;background:#e99174;border:1px solid #a4513a;border-radius:2px}
+.blks.big .blk-h{width:40px;height:40px}.blks.big .blk-t{width:9px;height:40px}.blks.big .blk-o{width:10px;height:10px}
+.plates{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.plate{background:#fff7e6;border:2px solid #f0d9a8;border-radius:50% / 30%;padding:12px 10px;min-height:86px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.plate small{color:var(--dim);font-size:14px}.plates.small .plate{min-height:60px;padding:8px}
+.clocks{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+.cface{margin:0;text-align:center}.cface .clock{width:220px;height:220px}.cface figcaption{font:700 20px var(--sans);color:var(--ink)}
+.clock .mt{stroke:#9aa197;stroke-width:1.2}.clock .ht{stroke:var(--ink);stroke-width:2.4}
+.carrow{font-size:34px;color:var(--coin);font-weight:700}
+@media(max-width:600px){.cface .clock{width:132px;height:132px}.cface figcaption{font-size:17px}.carrow{font-size:22px}.clocks{gap:4px;flex-wrap:nowrap}}
